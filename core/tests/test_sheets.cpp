@@ -58,8 +58,10 @@ struct Rig {
     }
 
     // Twice at the same time, so the controller reads the centre of effort its own trim placed;
-    // a repeated time does not step the reef.
+    // a repeated time does not step the reef. The sail lag is reset first, so the coefficients
+    // are the steady ones for these controls and not the previous call's, held at dt = 0.
     Wrench evaluate(const Controls& c, double t = 0.0) {
+        sails.reset();
         sheets.set_controls(c);
         Wrench w;
         for (int i = 0; i < 2; ++i) {
