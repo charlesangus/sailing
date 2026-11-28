@@ -1,6 +1,6 @@
 # J/80 tack and gybe targets
 
-Status: **partly sourced.** No published J/80 tack measurement was found. The TWS 10 tack column is now sourced from digitised full-scale tacks in S4 (Fujin, Fair V, Sea Dragon, all tacked at 9.4 to 11 kn true wind), Froude-scaled to the J/80. The TWS 6 and 16 tack columns and every gybe row are still "assumption". Distance lost rests on S1/S3 coaching and anecdote. Treat the gates as soft until real logger data (Vakaros, Velocitek or similar) is available.
+Status: **partly sourced.** No published J/80 tack measurement was found. The TWS 10 tack column is now sourced from digitised full-scale tacks in S4 (Fujin, Fair V, Sea Dragon, all tacked at 9.4 to 11 kn true wind) and S7 (the 2008 conference version of S4, with larger Fair V plots, a second Fujin tack and the measured sail-force histories), Froude-scaled to the J/80. The sail-force lag model for the tack is in "Sail force variation during tacking" below. The TWS 6 and 16 tack columns and every gybe row are still "assumption". Distance lost rests on S1/S3 coaching and anecdote. Treat the gates as soft until real logger data (Vakaros, Velocitek or similar) is available.
 
 ## Sources
 
@@ -12,6 +12,8 @@ Status: **partly sourced.** No published J/80 tack measurement was found. The TW
 | S4 | Masuyama Y., Fukasawa T., "Tacking Simulation of Sailing Yachts with New Model of Aerodynamic Force Variation during Tacking Maneuver", SNAME Journal of Sailboat Technology, Article 2011-01 (vol. 2, issue 10) | https://onepetro.org/JST/article/2/10/1/173348/Tacking-Simulation-of-Sailing-Yachts-With-New ; PDF http://higherlogicdownload.s3.amazonaws.com/SNAME/1516f098-2760-4bff-86fa-9ca63a85f102/UploadedImages/2011-01.pdf | Qualitative: full-scale tacks on the 34 ft dynamometer boat Fujin; simulation matches measurement; sails take several seconds to recover to steady-state curves after a tack because of the trim delay | High quality (peer-reviewed, instrumented boats, simulation validated against the measurements). Numbers read from the PDF text and by eye from Figures 11 to 13 (time-history plots, 5 s grid, 35 deg grid), so about +/-1 s, +/-3 deg, +/-3 percent. Text states: Fujin yaw of 90 deg done in 7 to 8 s, speed drops about 30 percent, about 15 s more to recover after the yaw ends. |
 | S5 | Spenkuch T., Turnock S.R., Scarponi M., Shenoi R.A., "Real time simulation of tacking yachts: how best to counter the advantage of an upwind yacht", Procedia Engineering 2 (2010) | https://eprints.soton.ac.uk/176515/ | Context only (wind-shadow tactics); no tack loss figures found | Not used for numbers |
 | S6 | Spenkuch T., PhD thesis, Univ. of Southampton (2014) | https://eprints.soton.ac.uk/366587/ | Reported to compare modelled and measured tack speed/time loss on three yachts; full text (and the eprints.soton.ac.uk mirror PDFs, retried with several URLs) returned HTTP 401/403 to scripted fetches; the thesis is mainly a Bayesian tactics model, not a tack-loss study | Not read |
+| S7 | Masuyama Y., Fukasawa T., "Tacking Simulation of Sailing Yachts with New Model of Aerodynamic Force Variation", Proc. 3rd High Performance Yacht Design Conference (HPYD3), Auckland, 2 to 4 Dec 2008, RINA, pp. 138 to 147 | Not linked (read from a private scan; no text layer) | Sail dynamometer histories of thrust and side-force coefficient through ten Fujin tacks (Figs. 3 and 4); the piecewise sail-force model used in the simulation (Fig. 5, Eq. 2); measured and simulated time histories of rudder, heading, heel and speed for two Fujin and two Fair V tacks (Figs. 9 to 12, 1 s trajectory dots on a 15 m grid); hull and rudder derivatives, added masses and roll damping (Table 1, Eqs. 9 to 22) | High quality, same authors, boats and method as S4, which is its journal version. Figures were rendered at 220 to 400 dpi and read by eye: time +/-0.3 s, angles +/-2 deg, speed +/-0.05 m/s, force coefficients +/-0.05 |
+| S8 | Masuyama Y., Fukasawa T., "Full Scale Measurement of Sail Force and the Validation of Numerical Calculation Method", 13th Chesapeake Sailing Yacht Symposium, SNAME (1997), pp. 23 to 36 | Not linked | Checked for transient sail force only: it has none. Measurements are 5 s averages of 10 Hz data in steady sailing; the unsteady vortex-lattice run is used only to reach steady state (50 to 60 time steps) | Not used for numbers |
 
 Not found (S4 is now read; the rest remains unavailable): Masuyama 2009 full-scale tacking paper, Day/Harries manoeuvre studies, any J/80, J/24, Melges 24, Etchells, Star, Soling or Yngling tack or gybe dataset, any gybe measurement (boom swing rate, heel excursion). Searches for gybes returned only foiling-dinghy and windsurf anecdotes, which are not used.
 
@@ -34,22 +36,84 @@ Not found (S4 is now read; the rest remains unavailable): Masuyama 2009 full-sca
 
 Froude-equivalent J/80 wind is 4.5 to 6.1 m/s (9 to 12 kn), so all three sit in the TWS 10 column. Digitised raw values (unscaled), helm over = t 0: Fujin: yaw 90 deg, heading -40 to +57 peak and +45 settled, ψ crosses head-to-wind at 4.5 s and peaks at 9 s, peak turn rate about 16 deg/s, boat speed 3.1 to 2.2 m/s (-28 percent, min at about 8 s), 90 percent of entry at about 13 s, about 85 percent at head-to-wind, heel -18 to +22 (overshoot about +3 over the new steady 19, zero crossing 0 to 1 s after head-to-wind). Sea Dragon: yaw about 105 deg (poor pointing, tacking angle about 100 deg), yaw done in about 9 s, peak rate about 17 deg/s, speed 2.6 to 1.6 m/s (-37 percent, min at about 8 s), only about 80 percent of entry at 30 s, about 85 percent at head-to-wind, heel overshoot not visible (crew movement noise). Fair V: more than 10 s to complete, speed loss about 25 percent (small plot, low confidence). Entry speeds 5 to 6 kn, so S4 boats are slower and heavier than a J/80; the J/80 planes little but is lighter, so expect the faster end of the ranges.
 
+### S7 (2008) additions
+
+S7 has no Sea Dragon, but its Fair V plots are full size, and it shows both tack directions for both boats. Its Fujin starboard-to-port tack agrees with the S4 Fujin values above to within reading accuracy, so it is probably the same run. Raw values (unscaled), helm over = t 0, read from Figs. 9 to 12:
+
+| Run (S7 fig.) | True wind (m/s) | Entry speed (m/s) | Heading change, settled (peak) (deg) | Head-to-wind (s) | Reaches new heading (s) | Peak turn rate (deg/s) | Min speed (% entry, at s) | Speed at head-to-wind (%) | 90% of entry (s) | Heel (deg), zero crossing after head-to-wind |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Fujin stbd to port (9) | 5.7 | 3.1 | 85 (97) | 4.2 | 7.0 (peak 8.3) | 18 | 72 at 8 to 9.5 | 85 | 13 to 16 | -20 to +20, +2 overshoot at 12 s, 1 to 1.5 s |
+| Fujin port to stbd (10) | 5.4 | 3.1 | 92 (97) | 4.8 | 9.4 | 15 | 73 at 7.5 | 90 | 18 to 20 | +20 to -18, no overshoot, about 1.5 s |
+| Fair V stbd to port (11) | 4.8 | 3.0 to 3.1 | 87 (90) | 6.2 | 9.7 | 16 to 17 | 60 at 9 (GPS spike; trend 65) | 84 | not reached; about 80% at 30 s | -18 to +20, builds slowly: +11 at 12 s, +20 at 25 s; 0 to 0.5 s |
+| Fair V port to stbd (12) | 4.9 | 2.9 | 88 (94) | 7.4 | 11.5 | 16 | 75 at 10 | 86 | about 21 | +23 to -20, plateau -13 at 10 to 15 s; about 0.5 s |
+
+Rudder profile used (the simulation input was this measured rudder history at 0.1 s): from about 5 deg of weather helm the helm goes over to about 15 deg within 1 to 1.5 s, builds to a peak of 30 to 33 deg at 5 to 7 s (Fujin ramps steadily; Fair V holds 15 deg from 1.5 to 5 s, which the authors blame for its slow first stage and the over 10 s tack), then is reversed through centre to 10 to 15 deg of opposite helm for about 1 s at 9 to 10 s to check the swing, and returns to normal weather helm (0 to 8 deg) by 10 to 11 s. Fujin's heading overshoots the new close-hauled heading by about 10 deg (tack 9); Fair V barely overshoots.
+
+Distance lost was not digitised: the trajectories (Figs. 9a to 12a) plot one dot per second on a 15 m grid, and the windward progress before and after the tack differs between legs by more than the expected loss (about one boat length), so reading it off would be noise.
+
+Hydro-side constants useful as sanity checks (S7 Table 1 and Eqs. 9 to 22; Fujin / Fair V):
+
+- Added mass as a fraction of displacement: surge m_x 3.6 / 3.7 percent; sway m_y (hull, including keel and rudder) 48 / 64 percent, plus 280 kg for the sail; heave m_z 2.7 / 2.8 times the displacement.
+- Yaw: I_zz 17200 / 11300 kg m², added J_zz 6710 / 7570 kg m² (39 / 67 percent). Roll: I_xx 17700 / 12500 kg m², added J_xx 7200 / 8600 kg m² for the hull plus 8100 kg m² for the sails, so sail added roll inertia is about half the boat's own I_xx. GM 1.45 / 1.31 m.
+- Rudder 4.40 / 4.22 m aft of the CG. Rudder inflow: α_R = δ - γ_R·β - atan(l_R·r/U). γ_R (fin-keel downwash ratio) was measured in towing tests, but no value is printed. In a tack it is applied to the leeway term only, not the yaw-rate term, because the local inflow angle at the rudder passes 30 deg and the rudder leaves the keel's wake. Rudder force slopes C_Yδ are -0.180 / -0.178, normalised by ½ρV_B²·L·D.
+- Yaw-rate surge coupling X_vr = m'_y (C_m - 1) with C_m = 0.3 (Hasegawa).
+- Roll damping: K_p = -2α(I_xx + J_xx), with α = 2σ/T (σ = log decrement over a half period), measured for Fair V at 0.42 1/s with mainsail and no way on, and fitted as α = 0.42 + 0.4 Fn with speed. For Fujin at 3 m/s (Fn 0.32, roll period about 4.6 s from GM and inertia) this gives α ≈ 0.55 1/s, a damping ratio of about 0.4. The authors suspect this over-damps the simulated heel, which lags the measured heel by about 1 s. Froude-scaled, α grows by 1/sqrt(r) and the damping ratio stays the same.
+
 ## Tack targets
 
 Entry on close-hauled at the polar speed (entry speed is the sim's own steady value, so targets are in percent). Durations are from the helm putting the helm over to the new close-hauled heading (course within 3 deg of the target, see S2).
 
 | Metric | TWS 6 | TWS 10 | TWS 16 | Source |
 |---|---|---|---|---|
-| Tack duration, helm over to new close-hauled heading (s) | 8 to 12 | 6.5 to 10 | 5.5 to 8.5 | TWS 10: S4 (Fujin 7 s, Fair V over 9 s, Sea Dragon 10 s after scaling); 6 and 16: assumption |
-| Heading change (deg) | 80 to 95 | 85 to 95 | 80 to 95 | TWS 10: S4 (Fujin about 90 deg; Sea Dragon about 105 deg but it points poorly); 6 and 16: assumption |
-| Mean turn rate (deg/s) | 8 to 12 | 10 to 13 | 12 to 16 | TWS 10: S4 (Fujin 13, Sea Dragon 10.5 deg/s after scaling); 6 and 16: assumption |
-| Peak turn rate (deg/s) | 13 to 19 | 15 to 19 | 16 to 22 | TWS 10: S4 (Fujin 18, Sea Dragon 15 deg/s after scaling, read off plot slopes); 6 and 16: assumption |
-| Minimum speed, percent of entry | 58 to 72 | 63 to 76 | 65 to 78 | TWS 10: S4 (Fujin 72, Sea Dragon 63, Fair V about 75 percent; the S4 text says about 30 percent loss); 6 and 16: assumption, shifted from the 10 kn band. The old 45 to 60 band was too low |
-| Time from helm over to 90% of entry speed (s) | 14 to 30 | 11 to 30 | 10 to 25 | TWS 10: S4 (Fujin 11.5 s after scaling; Sea Dragon still at about 80 percent at 30 s, so the upper end is open and weakly sourced); 6 and 16: assumption. Fujin full recovery about 20 s after scaling |
+| Tack duration, helm over to new close-hauled heading (s) | 8 to 12 | 6 to 10 | 5.5 to 8.5 | TWS 10: S4/S7 (Fujin 6.2 and 8.3 s, Fair V 8.5 and 10 s, Sea Dragon 10 s after scaling; Fair V's slow end comes from a hesitant first helm stage); 6 and 16: assumption |
+| Heading change (deg) | 80 to 95 | 85 to 95 | 80 to 95 | TWS 10: S4/S7 (Fujin 85 and 92 deg settled, Fair V 87 and 88 deg; Sea Dragon about 105 deg but it points poorly); 6 and 16: assumption |
+| Mean turn rate (deg/s) | 8 to 12 | 9 to 14 | 12 to 16 | TWS 10: S4/S7 (Fujin 13.8 and 11.1, Fair V 10.2 and 8.7, Sea Dragon 10.5 deg/s after scaling, heading change over helm-over-to-new-heading time); 6 and 16: assumption |
+| Peak turn rate (deg/s) | 13 to 19 | 15 to 21 | 16 to 22 | TWS 10: S4/S7 (Fujin 17 and 21, Fair V 18 and 19, Sea Dragon 15 deg/s after scaling, read off plot slopes); 6 and 16: assumption |
+| Minimum speed, percent of entry | 58 to 72 | 60 to 76 | 65 to 78 | TWS 10: S4/S7 (Fujin 72 and 73, Fair V 60 to 65 and 75, Sea Dragon 63 percent; the S4 text says about 30 percent loss). S7's full-size Fair V plots replace S4's low-confidence "about 75 percent" and lower the floor from 63 to 60; 6 and 16: assumption, shifted from the 10 kn band. The old 45 to 60 band was too low |
+| Time from helm over to 90% of entry speed (s) | 14 to 30 | 11 to 30 | 10 to 25 | TWS 10: S4/S7 (Fujin 11.5 to 14 and 16 to 17.5 s, Fair V 18.5 s after scaling; one Fair V tack and Sea Dragon are still at about 80 percent at 30 s, so the upper end is open); 6 and 16: assumption. Fujin full recovery about 20 s after scaling |
 | Distance lost to windward (boat lengths) | 1.5 to 2.5 | 1.0 to 2.0 | 1.0 to 2.0 | 10 kn and 16 kn: S1 (1 to 2 lengths for keelboats; S3 about 1 in flat water); 6 kn upper end: assumption |
 | Distance lost to windward (m, 8.0 m boat) | 12 to 20 | 8 to 16 | 8 to 16 | derived from the row above |
-| Peak heel excursion (deg, relative to steady heel) | 0 to +3 | 0 to +4 | 0 to +6 | TWS 10: S4 (Fujin about +3 deg over the new steady heel, Sea Dragon none; heel passes zero 0 to 1 s after head-to-wind, steady heel 18 to 25 deg for these cruisers); 6 and 16: assumption |
-| Speed at head-to-wind passage, percent of entry | 78 to 88 | 80 to 88 | 82 to 90 | TWS 10: S4 (about 85 percent for Fujin and Sea Dragon; the minimum comes about 4 s after head-to-wind); 6 and 16: assumption |
+| Peak heel excursion (deg, relative to steady heel) | 0 to +3 | 0 to +4 | 0 to +6 | TWS 10: S4/S7 (Fujin about +2 to +3 deg over the new steady heel on one tack and none on the other, Fair V and Sea Dragon none; heel passes zero 0 to 1.5 s after head-to-wind, steady heel 18 to 25 deg for these cruisers); 6 and 16: assumption |
+| Speed at head-to-wind passage, percent of entry | 78 to 88 | 80 to 90 | 82 to 90 | TWS 10: S4/S7 (Fujin 85 and 90, Fair V 84 and 86, Sea Dragon about 85 percent; the minimum comes 3 to 4 s after head-to-wind); 6 and 16: assumption |
+
+## Sail force variation during tacking (for M7.P2.T1/P3.T2 tuning)
+
+Source S7, Sections 2.3 and 2.4, Figs. 2 to 5, Eq. 2. Fujin carries a mainsail and a 130 percent jib. Coefficients are X'_S (thrust) and Y'_S (side force), normalised by ½ρ_a·U_A²·S_A, where S_A is the total sail area and U_A the apparent wind speed. Mast and rigging are included, and the axes are fixed to the heeled boat. Magnitudes are quoted for one tack; the other tack is the mirror image. Values from figures are +/-0.05.
+
+**Measured (Figs. 3 and 4, ten Fujin tacks at TWS 5.4 to 5.7 m/s).**
+
+- Close-hauled steady values: X' 0.35 to 0.45, |Y'| 1.1 to 1.4.
+- Plotted against heading, Y' is nearly a straight line from about -1.1 at ψ = -45 deg to about +0.8 at ψ = +40 deg (ψ is heading from the true wind). It passes zero at ψ ≈ +5 to +15 deg past head-to-wind, γ_A ≈ -5 to -15 deg. The authors call this about 20 deg and blame the sails filling only once the boat has yawed onto the new tack. In time, side force crosses zero 0.2 to 0.6 s after head-to-wind.
+- X' falls to zero about 1.5 s before head-to-wind. It bottoms at -0.05 to -0.15, a net drag of about 0.1 on total sail area for the luffing sails plus rig, between ψ = 0 and +15. It is back to steady 2 to 3.3 s after head-to-wind. Drive is therefore near zero or negative for 2.2 to 3 s.
+- New-side |Y'| reaches 90 percent of its new steady value 2.5 to 3.3 s after head-to-wind, at about the time the heading arrives. The spikes near the crossing are crew working the jib sheets on the dynamometer frame.
+
+**The S7 model (Fig. 5).** It is scheduled on AWA, not on time, in three stages for γ_A going from +old to -new:
+
+| Stage | AWA range | X' | Y' (magnitude, old side to new side) |
+|---|---|---|---|
+| A | γ_A > +20 (old tack) | steady curve: 0.18 at 20, about 0.45 at 30 | steady curve: 0.85 at 20, 1.25 at 30, 1.45 at 50 |
+| B | +20 to -10 | straight line from 0.18 at +20 to -0.05 at 0, held at -0.05 to -10 | straight line from 0.85 (old side) at +20 to 0 at -10, so the old-side force persists through head-to-wind (the steady curve has none inside about +/-10 deg) |
+| C | -10 to -30 (new tack, up to ψ = 45) | straight line from -0.05 to about 0.18 at -30, about 40 percent of steady | straight line from 0 to about 0.65 at -30, about 50 percent of steady |
+| C, after ψ = 45 | fixed AWA | rises with elapsed time from the stage C value to the steady curve | same |
+
+The recovery time in the last row was picked per run, between 5 and 10 s, to match the simulated heel to the measured heel. The paper does not give the shape of the rise in time; the figure only shows arrows. Heel enters only as X_S = X'·cos²φ·½ρ_a·U_A²·S_A, and the same for Y_S. Heel and yaw moments come from Y' acting at the geometric centre of effort (x_GCE 0.67 m forward of the CG and z_GCE 6.13 m above it for Fujin). With this model the simulated speed loss matched the measured loss on both boats. Simulated heel lagged by about 1 s, which the authors put down to over-damped roll (see the hydro constants above).
+
+**Mapping onto our model.** Our model applies a per-strip first-order lag to Cl/Cd, τ = k·c/AWS, has a luffing dead zone with flutter drag, and has the crew release the old jib sheet at head-to-wind and trim the new one over 2 to 4 s.
+
+- A pure first-order lag cannot reproduce the S7 model exactly. S7 is scheduled on angle: the stage B and C lines hold whatever the turn rate, and the stage C shortfall stays until the timed recovery. It also has two time scales: sub-second aerodynamics and a 5 to 10 s trim recovery. Two of our pieces cover these. The lag smooths the steady curve through the dead zone and moves the side-force zero crossing past head-to-wind. The crew trim ramp provides the shortfall on the new tack and the recovery from it. The measured histories (Fig. 3) are smoother and recover faster than the S7 model: about 90 percent of the new side force by the time the heading arrives, against 50 percent in the model. Tune to the measured histories, not to the model's 5 to 10 s.
+- Lag constant: the measured zero crossing is only 0.2 to 0.6 s late. A step response should not lag much more than that, which bounds τ at about 0.5 to 0.8 s for Fujin and 0.45 to 0.7 s at J/80 scale. Fujin's mean chord is about 2.0 m (jib) to 2.7 m (main), sail area over luff length, and its AWS near head-to-wind is about 8 m/s; that gives k ≈ 1.7 to 2.8. For the J/80, take a mean chord of about 1.5 to 1.9 m (check against the sim's strip chords) and an AWS near head-to-wind of about 7.5 m/s at TWS 10; that gives k ≈ 2 to 3. **Keep k = 3 as the upper bound and default. Do not raise it. Drop it towards 2 if the side-force zero crossing lands later than the gate below.** k is in chord lengths of flow travel and so is already Froude-invariant.
+- Crew trim: the measured drive is back to steady 2 to 3.3 s after head-to-wind (1.8 to 2.9 s at J/80 scale), so the 2 to 4 s trim ramp should sit at 2 to 3 s at TWS 10. 4 s is too slow for these crews.
+
+Gates for M7.P2.T1/P3.T2, J/80 at TWS 10, time from the sim's head-to-wind passage (Fujin values times 0.88; angles and coefficients unchanged):
+
+| Quantity | Target | From |
+|---|---|---|
+| Total side-force coefficient zero crossing | 0.2 to 0.5 s after head-to-wind, heading 5 to 15 deg past it | Fig. 4b, Fig. 3 against Figs. 9 and 10 |
+| Net thrust coefficient on total sail area at its minimum (luffing plus rig drag) | -0.05 to -0.15 | Fig. 4a |
+| Duration of thrust coefficient at or below about 0.05 | 1.9 to 2.6 s | Fig. 3 |
+| New-side side force at 90 percent of steady | 2.2 to 2.9 s after head-to-wind | Fig. 3 |
+| Thrust coefficient back to steady | 1.8 to 2.9 s after head-to-wind | Fig. 3 |
+| Side force when the heading first reaches the new close-hauled course | 80 to 100 percent of steady (the S7 model uses 50 percent; treat 50 as the floor) | Figs. 3 and 5 |
 
 ## Gybe targets
 
@@ -68,6 +132,6 @@ Entered on a broad reach to run (TWA about 140 to 150 deg, sim polar speed). No 
 
 ## Use and caveats
 
-- Sourced: the TWS 10 tack rows from S4, plus distance lost from S1/S3 (S3 is one forum anecdote). S4 boats are 6.4 and 10.4 m cruisers with 5 to 6 kn entry speed, scaled by length only, and figures were read by eye. Distance lost was not digitised from S4's trajectory plots.
+- Sourced: the TWS 10 tack rows from S4 and S7, plus distance lost from S1/S3 (S3 is one forum anecdote). S4 boats are 6.4 and 10.4 m cruisers with 5 to 6 kn entry speed, scaled by length only, and figures were read by eye. Distance lost was not digitised from S4's trajectory plots.
 - Everything else (TWS 6 and 16 tack columns, all gybe rows) is an assumption and was set with no check against measured keelboat data. If a tack run in the sim falls outside a band, that is a prompt to look at the data again, not proof of a sim fault.
-- Follow-ups that would remove assumptions: obtain S6 via a browser or library (scripted fetches are blocked); extract distance lost from the S4 trajectory plots (15 m grid); log real J/80 tacks (GPS speed and heading at 10 Hz or better) and replace the bands.
+- Follow-ups that would remove assumptions: obtain S6 via a browser or library (scripted fetches are blocked); extract distance lost from the S4 trajectory plots (15 m grid; the S7 versions were too coarse, see above); log real J/80 tacks (GPS speed and heading at 10 Hz or better) and replace the bands.
