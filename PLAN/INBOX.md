@@ -15,3 +15,7 @@
 ### 2026-11-28T04:00:00Z — change-request
 - refs: none
 - Follow-up from M4 - Hull Resistance and Foils: `sailsim turn --speed 7 --tiller 1` never reaches a steady circle (180 s run, 13 revolutions): diameter holds at ~11.7–12.0 m but speed, yaw rate and heel cycle persistently (heel swinging to ~33°), a roll–yaw limit cycle rather than slow settling. The harness is artificial at that point (constant thrust at the CG, no sails, 35° rudder), and the 5 kn acceptance turn is steady. Investigate the cause when sails exist — most usefully in M7 - Wind Field and Tacking, whose manoeuvres exercise high-speed, high-heel turns — and decide whether it is physical (broach-like) or a model artefact (e.g. rudder stall/ventilation absent, roll damping at speed, the quasi-steady foil model).
+
+- [ ] 2026-11-28 (M6 UAT round 1, for /cat-plan) Stalled-sail force model: over-sheeting now loses speed (heel-yaw + 9/8 deg stall widths, fb8567a) but heel and weather helm fall instead of rising, because the flat-plate blend shrinks the total force rather than rotating it sideways. A post-stall model that keeps normal force would fix it.
+- [ ] 2026-11-28 (M6 UAT round 1, for M7) Heel yaw term (C=0.12, sin heel) rounds the boat up head-to-wind in a cleated 10->14 kn step gust on the beat (39 deg heel, rudder pinned). Revisit with real gusts in M7; option: cap the heel dependence (sin 2phi/2 or tanh).
+- [ ] 2026-11-28 (M6 UAT, deferred) Heave added mass heave_scale 1.0 gives a 1.70 s heave period vs ~1.25 s expected; lower to ~0.4-0.5 before waves.
