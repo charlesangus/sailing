@@ -1,8 +1,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <filesystem>
-#include <fstream>
 #include <numbers>
 #include <optional>
 #include <vector>
@@ -48,18 +46,6 @@ constexpr const char* kUsage =
     "false, with the exit status 1, if any state or rudder value was not finite at any step.\n";
 
 Json nullable(const std::optional<double>& v) { return v ? Json(*v) : Json(nullptr); }
-
-// particulars.json `loa.value`, empty when absent.
-std::optional<double> read_loa(const std::filesystem::path& boat_dir) {
-    std::ifstream in(boat_dir / "particulars.json");
-    if (!in) return std::nullopt;
-    const Json j = Json::parse(in, nullptr, false);
-    if (j.is_discarded() || !j.contains("loa") || !j["loa"].contains("value") ||
-        !j["loa"]["value"].is_number()) {
-        return std::nullopt;
-    }
-    return j["loa"]["value"].get<double>();
-}
 
 int turn(const Options& options) {
     const double speed_kn = options.number("--speed", 5.0);

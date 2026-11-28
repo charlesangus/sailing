@@ -115,6 +115,67 @@ Gates for M7.P2.T1/P3.T2, J/80 at TWS 10, time from the sim's head-to-wind passa
 | Thrust coefficient back to steady | 1.8 to 2.9 s after head-to-wind | Fig. 3 |
 | Side force when the heading first reaches the new close-hauled course | 80 to 100 percent of steady (the S7 model uses 50 percent; treat 50 as the floor) | Figs. 3 and 5 |
 
+## Sim results (`sailsim tack`)
+
+`sailsim tack --boat data/boats/j80 --tws N` (harness in `core/src/harness/tack.cpp`, slow test `core/tests/test_j80_tack.cpp`). The run starts with the boat settled close-hauled on starboard under the autopilot, at the beat TWA and trim from `sim_polar.csv`, interpolated in TWS. The jib crew goes to auto_trim with the lazy sheet slack. Mainsheet, traveler, backstay and car are held. The traveler is relative to the main's side, so it re-centres on the new side without being touched. Flat water, ORC log wind profile. The run then tacks to port, and the autopilot takes over on the port close-hauled course.
+
+- **Head to wind:** the moment the heading passes through the true wind.
+- **Tack duration:** from helm over until the heading is within 3 deg of the entry heading, mirrored.
+- **Distance lost:** the integral of (entry VMG - VMG) over 60 s.
+- **Sail-force coefficients:** sail plus windage body force, divided by ½ρ·AWS²(rig point)·total sail area.
+
+**Helm profile.** The default helm follows S7's measured Fujin rudder history with times scaled by 0.88:
+
+- 15 deg at 1.25 s, then a steady ramp to 31 deg at 6 s.
+- The check: through centre to 12 deg of opposite helm over 3 s, held for 1 s, then back to the steady helm 0.75 s later, where the autopilot takes over.
+
+The check starts 1 s (scaled) before the heading is due at the new close-hauled heading, judged at the current yaw rate. Fujin's helm did the same: its rudder peaked at 6 s and the heading arrived at 7 s. The open-loop version (`--profile scripted`, check at 6 s scaled) overshoots the J/80 by about 19 deg, because the J/80 tacks through about 73 deg, not Fujin's 85 to 92. `--rate R` replaces the profile with a PI yaw-rate helm.
+
+**Tuned values.**
+
+- Sail lag `lag_chords` = 2 (was 3).
+- Jib crew `trim_time` = 2.0 s (was 2.5).
+- Left unchanged: crew transit 2.0 s, the roll damping in `damping.json`, and the yaw crossflow drag in `hull_forces.json`.
+
+**Sensitivity at TWS 10.**
+
+- Lag: k = 3 puts the side-force zero 0.98 s and 17 deg past head to wind, and the new-side force reaches 90 percent at 6.3 s. k = 2 gives 0.86 s and 15.3 deg, with 90 percent at 3.3 s. Only k near 0 meets the 0.2 to 0.5 s gate (0.42 s, 7 deg).
+- Weak knobs: trim_time 2 to 3 s and transit 1.5 to 3 s each move the speed and distance metrics by under 1 percent. Tripling the yaw crossflow drag takes the minimum speed only from 84.5 to 82.3 percent.
+
+| Metric | TWS 6 | target | TWS 10 | target | TWS 16 | target |
+|---|---|---|---|---|---|---|
+| Tack duration (s) | 7.11 | 8 to 12 OUT | 5.33 | 6 to 10 OUT | 5.27 | 5.5 to 8.5 OUT |
+| Heading change, settled (deg) | 80.6 | 80 to 95 | 73.0 | 85 to 95 OUT | 67.8 | 80 to 95 OUT |
+| Mean turn rate (deg/s) | 11.3 | 8 to 12 | 13.7 | 9 to 14 | 12.9 | 12 to 16 |
+| Peak turn rate (deg/s) | 15.6 | 13 to 19 | 18.2 | 15 to 21 | 15.9 | 16 to 22 OUT |
+| Minimum speed (% entry) | 80.7 | 58 to 72 OUT | 84.5 | 60 to 76 OUT | 76.7 | 65 to 78 |
+| Speed at head to wind (% entry) | 90.2 | 78 to 88 OUT | 92.1 | 80 to 90 OUT | 89.6 | 82 to 90 |
+| Time to 90% entry speed (s) | 19.0 | 14 to 30 | 13.8 | 11 to 30 | 12.7 | 10 to 25 |
+| Heel overshoot (deg) | -0.02 | 0 to 3 (edge) | 0.40 | 0 to 4 | 0.10 | 0 to 6 |
+| Distance lost (boat lengths) | 0.49 | 1.5 to 2.5 OUT | 0.29 | 1 to 2 OUT | 0.44 | 1 to 2 OUT |
+
+The TWS 10 sail-force gates:
+
+| Gate | Sim | Target |
+|---|---|---|
+| Side-force zero after head to wind | 0.86 s, 15.3 deg past | 0.2 to 0.5 s, 5 to 15 deg (OUT) |
+| Thrust coefficient minimum | -0.17 | -0.05 to -0.15 (OUT, slightly more drag) |
+| Time at thrust coefficient ≤ 0.05 | 4.25 s | 1.9 to 2.6 s (OUT) |
+| New-side force 90% after head to wind | 3.29 s | 2.2 to 2.9 s (OUT) |
+| Thrust back to 90% after head to wind | 3.06 s | 1.8 to 2.9 s (OUT) |
+| Side force at the new heading | 51% | 50 to 100% |
+
+**What the tack's tunables cannot reach.**
+
+- **Heading change and duration.** The sim J/80 points at a heading TWA of 36.5 deg at TWS 10, about 34 deg at 16, so it tacks through 68 to 81 deg. At Fujin's turn rates the tack is therefore about 1 s short. The cause is the steady polar's pointing, not the tack.
+- **Minimum speed, speed at head to wind and distance lost.** The boat loses too little speed (84 against 60 to 76 percent) and about a third of the ground. This holds even though the sail-force losses are already longer and deeper than S7's. Likely causes:
+  - the smaller tacking angle, and the boat carrying its way upwind through a short turn;
+  - turn-induced hull losses that the model lacks or has never calibrated: S7 has a yaw-sway surge coupling X_vr with C_m = 0.3, and the drag of a heavily loaded rudder is uncalibrated in turns.
+
+  Hull or appendage physics is outside the tack tuning.
+- **Side-force zero timing.** Within k = 2 to 3 it stays at 0.9 to 1 s. The low-thrust time is about 4 s against 2.2, partly because the J/80's apparent wind sits in the luffing zone longer at these turn rates. Meeting either gate would need k below 2 or a different jib-crew release point. The slow test therefore CHECKs the turn rates, the recovery time and the heel, and only WARNs on the rest.
+- `sim_polar.csv` predates the latest physics changes. The entry still settles (5.41 kn at TWS 10), but the polar should be regenerated before the next tuning pass.
+
 ## Gybe targets
 
 Entered on a broad reach to run (TWA about 140 to 150 deg, sim polar speed). No source of any kind was found for gybes.

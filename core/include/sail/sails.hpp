@@ -183,8 +183,10 @@ struct SailSetParams {
     double blanketing_scale = 1.0;
     // The strips' Cl and Cd follow their steady values with a first-order lag of time constant
     // w lag_chords * chord / AWS, chord the strip's mean chord and w the strip's
-    // SailCoefficients::attached_weight(). 0 turns the lag off.
-    double lag_chords = 3.0;
+    // SailCoefficients::attached_weight(). 0 turns the lag off. 2, the low end of the
+    // docs/calibration/tack-targets.md range: the tack's side-force zero crossing lands later than
+    // that doc's gate across the whole range, least late at 2.
+    double lag_chords = 2.0;
     // A luffing strip adds Cd = flutter_drag * (1 + sin(phase)) / 2 on its own area, the phase
     // advancing at flutter_strouhal * AWS / chord cycles per second.
     double flutter_strouhal = 0.2;

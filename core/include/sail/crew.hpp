@@ -92,8 +92,10 @@ private:
 enum class JibCrewMode { off, auto_trim, manual };
 
 struct JibCrewParams {
-    // s, the new sheet from where it lies to the previous working setting.
-    double trim_time = 2.5;
+    // s, the new sheet from where it lies to the previous working setting. The low end of S7's 2 to
+    // 3 s (docs/calibration/tack-targets.md), which brings the TWS 10 tack's new-side force and
+    // thrust back closest to the measured 2.2 to 2.9 s after head to wind.
+    double trim_time = 2.0;
     // s, the old sheet from fully trimmed to fully eased.
     double release_time = 0.5;
     // rad of the jib's AWA past head to wind (or dead downwind for a gybe) before the crew calls

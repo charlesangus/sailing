@@ -6,8 +6,11 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <numbers>
 #include <utility>
+
+#include <nlohmann/json.hpp>
 
 namespace sailcli {
 
@@ -101,6 +104,17 @@ std::unique_ptr<sail::BoatSim> load_boat_sim(const Options& options,
     }
     auto section = std::make_shared<const sail::FoilSection>(sail::FoilSection::load(section_file));
     return sail::BoatSim::load(*dir, std::move(section), sim_options);
+}
+
+std::optional<double> read_loa(const std::filesystem::path& boat_dir) {
+    std::ifstream in(boat_dir / "particulars.json");
+    if (!in) return std::nullopt;
+    const nlohmann::json j = nlohmann::json::parse(in, nullptr, false);
+    if (j.is_discarded() || !j.contains("loa") || !j["loa"].contains("value") ||
+        !j["loa"]["value"].is_number()) {
+        return std::nullopt;
+    }
+    return j["loa"]["value"].get<double>();
 }
 
 double deg(double rad) { return rad * 180.0 / std::numbers::pi; }
