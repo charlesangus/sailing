@@ -29,16 +29,18 @@ and tack and gybe harnesses checked against documented targets.
 
 ## Phase 7.1: Wind field
 
-- [ ] M7.P1.T1 — Wind gradient and spanwise sail strips
+- [x] M7.P1.T1 — Wind gradient and spanwise sail strips
   - files: core/include/sail/wind.hpp, core/src/wind.cpp, core/src/sails.cpp, core/tests/test_wind.cpp, core/tests/test_sails.cpp
   - approach: The log-law gradient already exists (`LogProfileWind`, z0 0.005, TWS at 10 m, M5) and is the game's wind; keep it as the base field. Split each sail into 3 spanwise strips; compute apparent wind per strip at its height (twist emerges from gradient + boat motion), and sum strip forces. Keep M5 - Sails and Polar Calibration's calibration: re-run `sailsim polar` at TWS 10 and adjust only `calibration.json` multipliers if the polar moves more than 2%.
   - verify: doctest: strip AWS increases with height per the log law; strip AWA differs top to bottom at TWA 90°; `compare_polar.py` still passes at TWS 6/10/16.
   - size: M
-- [ ] M7.P1.T2 — Advected gust and shift field
+  - done: ed64eee (polar check deferred to after M7.P2.T0, run once for both)
+- [x] M7.P1.T2 — Advected gust and shift field
   - files: core/include/sail/gusts.hpp, core/src/gusts.cpp, core/tests/test_gusts.cpp
   - approach: A `WindField` decorator adding speed and direction perturbations from 2D simplex noise (puff scale ~100–300 m, evolving in time) advected with the mean wind, with a deterministic seed; parameters gust strength (σ of speed, kn) and shift amplitude (σ of direction, °). Exposes a sampling call for the renderer (gust intensity on a grid around the boat).
   - verify: doctest: over a long sample, mean TWS equals the setting within 2% and σ matches gust strength within 10%; gust strength 0 equals the undecorated field exactly; the pattern translates at the mean wind speed. Probe (M6 UAT follow-up): with the heel-dependent hull yaw term (`heel_yaw` in data/boats/j80/hull_forces.json, Mz ∝ sin heel) a cleated 10→14 kn step on the beat heels to 39° and pins the rudder; with the field's realistic gust rise times at the "puffy offshore" preset, check the boat stays steerable with the tiller alone or with a modest ease; if not, cap the heel dependence (e.g. sin 2φ/2 or tanh) and re-check helm (~3° weather at TWA 42 / 10 kn) and the polar gate.
   - size: M
+  - done: 4b05194
 - [ ] M7.P1.T3 — Wind presets and live sliders
   - files: data/wind/presets.json, gdext/src/sail_boat.cpp, game/scripts/settings_panel.gd, game/scenes/settings_panel.tscn
   - approach: Presets: light 6 kn, medium 10 kn, fresh 16 kn, puffy offshore (12 kn, strong gusts and shifts). Settings panel "Wind" section: preset picker plus live sliders for mean TWS, direction, gust strength, shift amplitude, applied immediately through `SailBoat`.
@@ -71,11 +73,12 @@ and tack and gybe harnesses checked against documented targets.
 
 ## Phase 7.3: Tacking validation
 
-- [ ] M7.P3.T1 — Tack and gybe targets from the literature
+- [x] M7.P3.T1 — Tack and gybe targets from the literature
   - files: docs/calibration/tack-targets.md
   - approach: Find Masuyama et al. 2011 (sail-dynamometer boat Fujin tacking measurements) and any J/80 or similar-size keelboat tacking data; extract tack duration (head-to-wind to new close-hauled), minimum speed as % of entry speed, time to recover 90% of speed, and distance lost to windward. Scale to J/80 size where needed and state the method. Mark any figure not from a source as an assumption.
   - verify: The doc lists each target with a value range and a source or "assumption".
   - size: M
+  - done: b980fb3
 - [ ] M7.P3.T2 — Tack harness and tuning
   - files: cli/cmd_tack.cpp, core/tests/test_j80_tack.cpp, data/boats/j80/calibration.json
   - approach: `sailsim tack --tws 10 --rate R` sails close-hauled to steady state (M5 autopilot), then follows a scripted tiller profile through the tack with auto crew, and measures the M7.P3.T1 metrics. Tune only the sail lag k, yaw damping and crew timing until within M7.P3.T1 ranges at TWS 6/10/16. ctest (`slow`) asserts the ranges at TWS 10.
