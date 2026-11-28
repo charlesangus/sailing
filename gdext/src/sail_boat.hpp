@@ -110,6 +110,8 @@ private:
     void restart_in_place();
     godot::Dictionary build_state() const;
     void apply_wind();
+    // s, the simulation's time, or 0 with no boat or before it has started.
+    double sim_time() const;
     void apply_controls(const sail::Controls& controls);
     void apply_jib_crew_mode();
     void update_transform();

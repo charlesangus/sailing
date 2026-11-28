@@ -25,9 +25,9 @@ constexpr const char* kUsage =
     "linearly interpolated in TWS, with the crew hiking. The jib crew then goes to auto_trim with\n"
     "the lazy sheet slack, and after 2 s the helm goes over. Mainsheet, traveler (which is\n"
     "relative to the main's side, so it re-centres to the new side by itself), backstay and jib\n"
-    "car are held; the crew releases the old jib sheet at head to wind and trims the new one to\n"
-    "the old setting. Once the helm's profile ends the autopilot holds the port close-hauled\n"
-    "course.\n"
+    "car are held; just after head to wind, once the wind at the rig is 2 deg across, the crew\n"
+    "releases the old jib sheet and trims the new one to the old setting. Once the helm's profile\n"
+    "ends the autopilot holds the port close-hauled course.\n"
     "Prints the tack metrics, with the docs/calibration/tack-targets.md bands at TWS 6, 10, 16.\n"
     "\n"
     "  --boat DIR        boat dossier directory, e.g. data/boats/j80\n"
@@ -46,7 +46,8 @@ constexpr const char* kUsage =
     "\n"
     "Head to wind is the heading through the true wind. Duration runs from helm over to the\n"
     "heading within 3 deg of the entry heading mirrored. Heading change is the settled change\n"
-    "(mean of the last 5 s). Distance lost is the integral of entry VMG less VMG over the run.\n"
+    "(mean of the last 5 s). Distance lost is the integral of entry VMG less VMG from helm over\n"
+    "to the end of the run, so it depends on --duration; the targets assume the default.\n"
     "Exit status 1 when the entry does not settle or the run goes non-finite.\n";
 
 struct Band {
@@ -54,7 +55,8 @@ struct Band {
     double hi;
 };
 
-// docs/calibration/tack-targets.md, columns TWS 6, 10, 16.
+// A copy of the target table in docs/calibration/tack-targets.md, columns TWS 6, 10, 16. The doc
+// is the source: change both together.
 struct TargetColumn {
     double tws_kn;
     Band duration, heading, mean_rate, peak_rate, min_speed, recovery, lengths, heel, htw_speed;

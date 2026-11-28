@@ -370,3 +370,31 @@ TEST_CASE("previous and current states bracket the latest step") {
     CHECK(sim.alpha() < 1.0);
     CHECK(sim.previous_state().position.z() > sim.state().position.z());
 }
+
+TEST_CASE("heel-dependent added mass stays finite where the scale table reaches zero") {
+    BodyProperties body;
+    body.mass = 1000.0;
+    body.added_mass.diagonal() << 50.0, 300.0, 5000.0, 400.0, 6000.0, 400.0;
+    // Roll's scale is 0 at 90 deg and the spline dips to about -0.27 at 104 deg.
+    body.heel_scale.assign(5, sail::Vec6::Ones());
+    body.heel_scale[1][3] = 4.0;
+    body.heel_scale[2][3] = 0.0;
+    body.heel_scale[3][3] = 0.2;
+    State initial;
+    initial.linear_velocity = Vec3(3.0, 0.3, 0.0);
+    initial.angular_velocity = Vec3(0.4, 0.0, 0.0);
+    for (const double heel : {0.5 * std::numbers::pi, 0.5775 * std::numbers::pi}) {
+        const sail::Mat3 r = Eigen::AngleAxisd(heel, Vec3::UnitX()).toRotationMatrix();
+        CHECK(body.generalised_mass(r).allFinite());
+        sail::Vec6 nu;
+        nu << initial.linear_velocity, initial.angular_velocity;
+        CHECK(sail::heel_force(body, r, nu).allFinite());
+    }
+    initial.orientation = sail::Quat(Eigen::AngleAxisd(0.4 * std::numbers::pi, Vec3::UnitX()));
+    Simulation sim(body, initial);
+    run_seconds(sim, 2.0);
+    const State& s = sim.state();
+    CHECK(s.linear_velocity.allFinite());
+    CHECK(s.angular_velocity.allFinite());
+    CHECK(s.orientation.coeffs().allFinite());
+}

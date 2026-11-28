@@ -141,7 +141,9 @@ struct TackMetrics {
     double recovery_90_time = kTackNaN;
     // Largest heel to the new side after head to wind, less the entry's magnitude.
     double heel_overshoot = kTackNaN;
-    // m: integral of (entry VMG - VMG) over the run.
+    // m: integral of (entry VMG - VMG) from the first sample at or after helm over to the end of
+    // the run. It grows with TackRequest's duration wherever the settled VMG on the new tack
+    // differs from the entry's; the targets assume the default.
     double distance_lost = kTackNaN;
     // The steady entry's coefficients, over the lead-in.
     double entry_thrust_coefficient = kTackNaN;

@@ -190,6 +190,7 @@ public:
     Simulation& start(const State& initial, double crew_y);
     // Throws std::logic_error before start().
     Simulation& simulation();
+    bool started() const { return sim_.has_value(); }
 
 private:
     // Everything update_crew() does except the Simulation; returns the CG shift.

@@ -384,12 +384,16 @@ struct GybeRun {
     int side_changes = 0;
     double side_change_swing = 0.0;
     bool side_against_boom = false;
+    // With `probe`: whether an extra evaluate() mid-swing ran, and left the boom as it was.
+    bool probed = false;
+    bool probe_kept_boom = false;
 };
 
 // Starboard broad reach at TWA 160, TWS 16 kn, then the autopilot through dead downwind onto
 // `target_deg` with the mainsheet at `sheet`, no one touching it, and no crew on the jib, which
-// crosses with the wind.
-GybeRun gybe(double sheet, double target_deg, double traveler = 0.0) {
+// crosses with the wind. With `probe`, the first step that leaves the boom swinging free is
+// followed by an extra evaluate() of that step's state and time.
+GybeRun gybe(double sheet, double target_deg, double traveler = 0.0, bool probe = false) {
     static const auto section = std::make_shared<const sail::FoilSection>(
         sail::FoilSection::load(kDataDir / "foils" / "naca0012.csv"));
     const auto boat = sail::BoatSim::load(kBoatDir, section);
@@ -426,6 +430,7 @@ GybeRun gybe(double sheet, double target_deg, double traveler = 0.0) {
         boat->appendages().set_controls(c);
         const double swing_before = boat->sheets().boom().swing;
         const Tack side_before = boat->sheets().main().tack;
+        const State stepped_from = s;
         boat->step();
         const State& n = sim.state();
         const sail::BoomState& b = boat->sheets().boom();
@@ -449,6 +454,18 @@ GybeRun gybe(double sheet, double target_deg, double traveler = 0.0) {
         out.peak_roll_rate = std::max(out.peak_roll_rate, std::abs(n.angular_velocity.x()));
         out.heel_excursion =
             std::max(out.heel_excursion, std::abs(sail::heel_angle(n.rotation()) - heel0));
+        if (probe && !out.probed && !b.at_limit && std::abs(b.rate) > 0.5) {
+            const sail::BoomState before = b;
+            const double jib_before = boat->sheets().jib().angle;
+            const Tack side_then = boat->sheets().main().tack;
+            boat->evaluate(stepped_from, sim.time() - dt);
+            const sail::BoomState& after = boat->sheets().boom();
+            out.probed = true;
+            out.probe_kept_boom = after.swing == before.swing && after.rate == before.rate &&
+                                  after.hull_moment == before.hull_moment &&
+                                  boat->sheets().jib().angle == jib_before &&
+                                  boat->sheets().main().tack == side_then;
+        }
         if (left < 0.0 && !b.at_limit) {
             left = sim.time();
             const double twa = sail::harness::course_true_wind_angle(n, *field, sim.time());
@@ -538,4 +555,17 @@ TEST_CASE("in a crash gybe with the car off centre the boom swings continuously 
         CHECK(r.side_change_swing < 1e-3);
         CHECK_FALSE(r.side_against_boom);
     }
+}
+
+TEST_CASE("an extra evaluate mid-swing leaves the boom's motion as it was") {
+    const GybeRun plain = gybe(0.0, -110.0);
+    const GybeRun probed = gybe(0.0, -110.0, 0.0, true);
+    REQUIRE(probed.finite);
+    REQUIRE(probed.probed);
+    CHECK(probed.probe_kept_boom);
+    // Not bitwise: the extra evaluation moves on the sails' result that the next step's sheet
+    // update reads.
+    CHECK(probed.end_swing == doctest::Approx(plain.end_swing).epsilon(0.01));
+    CHECK(probed.cross_time == doctest::Approx(plain.cross_time).epsilon(0.02));
+    CHECK(probed.peak_hull_moment == doctest::Approx(plain.peak_hull_moment).epsilon(0.02));
 }

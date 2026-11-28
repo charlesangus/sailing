@@ -167,3 +167,36 @@ TEST_CASE("gusts_grid_matches_point_samples") {
         }
     }
 }
+
+TEST_CASE("gusts_rebuilt_for_a_new_mean_wind_keep_the_puffs_in_place") {
+    GustParams p;
+    p.sigma_speed_kn = 3.0;
+    const auto before = std::make_shared<LogProfileWind>(10.0 * kKnot, 225.0);
+    const auto after = std::make_shared<LogProfileWind>(14.0 * kKnot, 200.0);
+    const GustWind old_field(before, p);
+    GustWind new_field(after, p);
+    const double t = 600.0;
+    new_field.continue_advection(old_field, t);
+    CHECK((new_field.advection(t) - old_field.advection(t)).norm() < 1e-9);
+
+    // The speed term is sigma f / U10, so f is the same where the puffs have not moved.
+    const auto f = [](const GustWind& g, const WindField& base, double x, double y, double tt) {
+        const double u10 = base.sample(Vec3(x, y, 10.0), tt).norm();
+        return (g.sample(Vec3(x, y, 10.0), tt).norm() / u10 - 1.0) * u10;
+    };
+    for (const double x : {-300.0, 0.0, 450.0}) {
+        for (const double y : {-200.0, 150.0}) {
+            CHECK(f(new_field, *after, x, y, t) == doctest::Approx(f(old_field, *before, x, y, t)));
+        }
+    }
+
+    // Then the pattern moves on at the new mean wind.
+    const Vec3 u = after->sample(Vec3(0.0, 0.0, 10.0), 0.0);
+    const double dt = 30.0;
+    CHECK((new_field.advection(t + dt) - new_field.advection(t) - dt * Vec3(u.x(), u.y(), 0.0))
+              .norm() < 1e-9);
+
+    // Without it the pattern would have jumped by the change in mean velocity times t.
+    const GustWind fresh(after, p);
+    CHECK((fresh.advection(t) - old_field.advection(t)).norm() > 100.0);
+}

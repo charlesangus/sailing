@@ -202,7 +202,6 @@ func apply_preset(index: int) -> void:
 			_boat.puff_scale_m = preset["puff_scale_m"]
 	preset_picker.select(index + 1)
 	_sync_from_boat()
-	preset_picker.select(index + 1)
 
 
 func _slider(lo: float, hi: float, step: float) -> HSlider:

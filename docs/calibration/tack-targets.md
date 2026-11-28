@@ -129,7 +129,7 @@ Gates for M7.P2.T1/P3.T2, J/80 at TWS 10, time from the sim's head-to-wind passa
 
 - **Head to wind:** the moment the heading passes through the true wind.
 - **Tack duration:** from helm over until the heading is within 3 deg of the entry heading, mirrored.
-- **Distance lost:** the integral of (entry VMG - VMG) over 60 s.
+- **Distance lost:** the integral of (entry VMG - VMG) from helm over to the end of the default 60 s run. Any steady VMG offset on the new tack adds to it in proportion to the run's length, so the bands hold for 60 s only.
 - **Sail-force coefficients:** sail plus windage body force, divided by ½ρ·AWS²(rig point)·total sail area.
 
 **Helm profile.** The default helm follows S7's measured Fujin rudder history with times scaled by 0.88:
@@ -142,43 +142,47 @@ The check starts 1 s (scaled) before the heading is due at the new close-hauled 
 **Tuned values.**
 
 - Sail lag `lag_chords` = 2 (was 3).
-- Jib crew `trim_time` = 2.0 s (was 2.5).
+- Jib crew `trim_time` = 2.0 s (was 2.5). This is the low end of S7's 2 to 3 s, and it brings the TWS 10 tack's new-side force and thrust back closest to the measured 2.2 to 2.9 s after head to wind.
 - Left unchanged: crew transit 2.0 s, the roll damping in `damping.json`, and the yaw crossflow drag in `hull_forces.json`.
 
 **Sensitivity at TWS 10.**
+
+Measured before the 4 percent lift raise and the regenerated polar.
 
 - Lag: k = 3 puts the side-force zero 0.98 s and 17 deg past head to wind, and the new-side force reaches 90 percent at 6.3 s. k = 2 gives 0.86 s and 15.3 deg, with 90 percent at 3.3 s. Only k near 0 meets the 0.2 to 0.5 s gate (0.42 s, 7 deg).
 - Weak knobs: trim_time 2 to 3 s and transit 1.5 to 3 s each move the speed and distance metrics by under 1 percent. Tripling the yaw crossflow drag took the minimum speed only from 84.5 to 82.3 percent (measured before the heel-yaw surge partner below).
 
 | Metric | TWS 6 | target | TWS 10 | target | TWS 16 | target |
 |---|---|---|---|---|---|---|
-| Tack duration (s) | 7.15 | 8 to 12 OUT | 5.44 | 6 to 10 OUT | 5.34 | 5.5 to 8.5 OUT |
-| Heading change, settled (deg) | 80.6 | 80 to 95 | 72.9 | 85 to 95 OUT | 67.8 | 80 to 95 OUT |
-| Mean turn rate (deg/s) | 11.3 | 8 to 12 | 13.4 | 9 to 14 | 12.7 | 12 to 16 |
-| Peak turn rate (deg/s) | 15.3 | 13 to 19 | 17.2 | 15 to 21 | 15.4 | 16 to 22 OUT |
-| Minimum speed (% entry) | 77.9 | 66 to 76 OUT | 79.2 | 68 to 80 | 74.8 | 73 to 82 |
-| Speed at head to wind (% entry) | 87.5 | 78 to 88 | 86.8 | 80 to 90 | 85.8 | 82 to 90 |
-| Time to 90% entry speed (s) | 20.2 | 14 to 30 | 14.3 | 11 to 30 | 12.4 | 10 to 25 |
-| Heel overshoot (deg) | -0.02 | 0 to 3 (edge) | 0.04 | 0 to 4 | 0.10 | 0 to 6 |
-| Distance lost (boat lengths) | 0.59 | 0.3 to 1.6 | 0.46 | 0.2 to 1.3 | 0.51 | 0.2 to 1.3 |
+| Tack duration (s) | 7.16 | 8 to 12 OUT | 5.44 | 6 to 10 OUT | 5.20 | 5.5 to 8.5 OUT |
+| Heading change, settled (deg) | 80.6 | 80 to 95 | 72.9 | 85 to 95 OUT | 67.9 | 80 to 95 OUT |
+| Mean turn rate (deg/s) | 11.3 | 8 to 12 | 13.4 | 9 to 14 | 13.1 | 12 to 16 |
+| Peak turn rate (deg/s) | 15.2 | 13 to 19 | 17.2 | 15 to 21 | 15.9 | 16 to 22 OUT |
+| Minimum speed (% entry) | 77.7 | 66 to 76 OUT | 78.8 | 68 to 80 | 76.8 | 73 to 82 |
+| Speed at head to wind (% entry) | 87.2 | 78 to 88 | 86.8 | 80 to 90 | 85.7 | 82 to 90 |
+| Time to 90% entry speed (s) | 20.2 | 14 to 30 | 14.4 | 11 to 30 | 12.4 | 10 to 25 |
+| Heel overshoot (deg) | -0.01 | 0 to 3 (edge) | 0.03 | 0 to 4 (edge) | 0.12 | 0 to 6 |
+| Distance lost (boat lengths) | 0.60 | 0.3 to 1.6 | 0.48 | 0.2 to 1.3 | 0.48 | 0.2 to 1.3 |
 
 The TWS 10 sail-force gates:
 
 | Gate | Sim | Target |
 |---|---|---|
-| Side-force zero after head to wind | 0.91 s, 15.2 deg past | 0.2 to 0.5 s, 5 to 15 deg (OUT) |
-| Thrust coefficient minimum | -0.16 | -0.05 to -0.15 (OUT, slightly more drag) |
-| Time at thrust coefficient ≤ 0.05 | 4.25 s | 1.9 to 2.6 s (OUT) |
-| New-side force 90% after head to wind | 3.29 s | 2.2 to 2.9 s (OUT) |
-| Thrust back to 90% after head to wind | 2.95 s | 1.8 to 2.9 s (OUT) |
-| Side force at the new heading | 52% | 50 to 100% |
+| Side-force zero after head to wind | 0.92 s, 15.4 deg past | 0.2 to 0.5 s, 5 to 15 deg (OUT) |
+| Thrust coefficient minimum | -0.17 | -0.05 to -0.15 (OUT, slightly more drag) |
+| Time at thrust coefficient ≤ 0.05 | 4.30 s | 1.9 to 2.6 s (OUT) |
+| New-side force 90% after head to wind | 3.47 s | 2.2 to 2.9 s (OUT) |
+| Thrust back to 90% after head to wind | 3.33 s | 1.8 to 2.9 s (OUT) |
+| Side force at the new heading | 43% | 50 to 100% (OUT) |
 
 **What the tack's tunables cannot reach.**
 
-- **Heading change and duration.** The sim J/80 points at a heading TWA of 36.5 deg at TWS 10, about 34 deg at 16, so it tacks through 68 to 81 deg. At Fujin's turn rates the tack is therefore about 1 s short. The cause is the steady polar's pointing, not the tack.
-- **Minimum speed, speed at head to wind and distance lost** are now inside their bands at TWS 10. They were out (84.5 percent minimum, 92 percent at head to wind) because the heel-dependent hull yaw moment was a bare moment: with the yaw rate of a tack, N·r > 0, and it fed the boat about 1.2 kJ, 17 percent of its entry kinetic energy, that still water cannot supply. `HullForceModule` now gives it, and the Munk correction, the surge partner X = -N·r/u of a lift-type couple, so neither does work; both vanish in steady sailing (r = 0), so the polar is unchanged. The minimum speed sits near the top of the 68 to 80 band; at TWS 6 it is about 2 percent above its assumed band.
-- **Side-force zero timing.** Within k = 2 to 3 it stays at 0.9 to 1 s. The low-thrust time is about 4 s against 2.2, partly because the J/80's apparent wind sits in the luffing zone longer at these turn rates. Meeting either gate would need k below 2 or a different jib-crew release point. The slow test therefore CHECKs the turn rates, the recovery time, the heel, the minimum speed, the speed at head to wind and the distance lost, and only WARNs on the duration, the heading change and the sail-force gates.
-- `sim_polar.csv` predates the latest physics changes. The entry still settles (5.41 kn at TWS 10), but the polar should be regenerated before the next tuning pass.
+- **Heading change and duration.** The sim J/80 points at a heading TWA of 40.3 deg at TWS 6, 36.4 deg at 10 and 33.9 deg at 16, so it tacks through 68 to 81 deg. At Fujin's turn rates the tack is therefore about 1 s short. The cause is the steady polar's pointing, not the tack.
+- **Minimum speed, speed at head to wind and distance lost** are now inside their bands at TWS 10. They were out (84.5 percent minimum, 92 percent at head to wind) because the heel-dependent hull yaw moment was a bare moment: with the yaw rate of a tack, N·r > 0, and it fed the boat about 1.2 kJ, 17 percent of its entry kinetic energy, that still water cannot supply. `HullForceModule` now gives it, and the Munk correction, the surge partner X = -N·r/u of a lift-type couple, so neither does work; both vanish in steady sailing (r = 0), so the polar is unchanged. The minimum speed sits near the top of the 68 to 80 band; at TWS 6 it is about 2 points above its assumed band.
+- **Side-force zero timing.** Within k = 2 to 3 it stays at 0.9 to 1 s. The low-thrust time is about 4 s against 2.2, partly because the J/80's apparent wind sits in the luffing zone longer at these turn rates. Meeting either gate would need k below 2 or a different jib-crew release point. The slow test therefore CHECKs the turn rates, the recovery time, the minimum speed, the speed at head to wind, the distance lost and the heel overshoot's upper bound, and only WARNs on the duration, the heading change, the sail-force gates and the heel overshoot's lower bound. The overshoot sits on that lower edge, 0 deg, at TWS 6 and 10: the boat comes out of the tack no more heeled than it went in.
+- The tables are from the regenerated `sim_polar.csv`, after the 4 percent main and jib lift raise. The TWS 10 entry settles at 5.46 kn.
+
+**Known deviations.** The milestone gate asks for every tack metric inside the targets at TWS 6, 10 and 16, and the runs above do not meet it. The duration is short at all three (7.2, 5.4 and 5.2 s) and the heading change is short at TWS 10 and 16 (73 and 68 deg). Both come from the steady polar's pointing: the sim beats about 36.5 deg off the true wind at TWS 10, so it tacks through less than the S4/S7 boats did. No tack tunable changes that without moving the calibrated polar. The TWS 10 sail-force gates are out because the side force zero and the new side's build-up run later than a force lag of 2 to 3 chords allows, and the low-thrust time is about twice the measured one. At TWS 6 the minimum speed (77.7 against 66 to 76) and the heel overshoot (-0.01 against 0 to 3) are out, and at TWS 16 so is the peak turn rate (15.9 against 16 to 22). Those TWS 6 and 16 bands are assumptions scaled from the TWS 10 data. The slow test asserts TWS 10 only.
 
 ## Gybe targets
 
@@ -207,33 +211,33 @@ Entered on a broad reach to run (TWA about 140 to 150 deg, sim polar speed). No 
 
 | Metric | TWS 6 ctl | TWS 6 crash | TWS 10 ctl | TWS 10 crash | TWS 16 ctl | TWS 16 crash | Target (6 / 10 / 16) |
 |---|---|---|---|---|---|---|---|
-| Duration, settled (s) | 9.30 | 30.4 | 9.00 | 25.9 | 8.70 | 23.9 | 6-10 / 5-8 / 4-7 |
-| Stern through the wind (s) | 4.75 | 3.55 | 4.47 | 3.28 | 4.42 | 3.20 | |
-| Heading change, settled (deg) | 80.8 | 82.3 | 80.6 | 81.0 | 81.1 | 81.1 | 70-100 |
-| Heading overshoot (deg) | 2.6 | 45.4 | 2.1 | 45.0 | 1.1 | 36.0 | |
-| Mean turn rate (deg/s) | 8.7 | 13.1 | 9.0 | 13.5 | 9.3 | 13.6 | 8-14 / 10-18 / 12-22 |
-| Minimum speed (% entry) | 84.4 | 69.1 | 82.8 | 71.9 | 84.9 | 78.8 | 80-92 / 82-94 / 80-92 |
-| Maximum speed (% entry) | 99.9 | 99.9 | 99.9 | 99.9 | 100.0 | 100.0 | |
-| Time to 95% entry speed (s) | 30.8 | none in 40 s | 18.8 | 34.6 | 9.1 | 11.2 | 6-14 / 5-12 / 5-12 |
-| Distance lost downwind (BL) | 0.29 | 1.16 | 0.22 | 1.18 | -0.24 | 0.07 | 0.2-0.8 |
-| Boom rate through centreline (deg/s) | 0 | 51 | 0 | 84 | 0 | 97 | 20-60 / 30-90 / 40-120 |
-| Peak boom rate (deg/s) | 38 | 63 | 58 | 104 | 65 | 128 | |
-| Boom time across (s) | 2.25 | 5.11 | 1.91 | 3.62 | 1.91 | 2.47 | |
-| Boom leaves its old side, by the lee (deg) | | 53.7 | | 58.2 | | 51.5 | |
-| Boom at centreline, by the lee (deg) | 4.9 | 85.7 | 4.3 | 85.2 | 4.9 | 71.7 | |
-| Peak boom hull moment (kN m) | 18.8 | 21.4 | 29.0 | 29.6 | 32.3 | 48.9 | |
-| Heel excursion (deg) | 2.4 | 6.1 | 5.2 | 10.2 | 8.8 | 15.9 | 2-4 / 3-7 / 5-12 |
-| Peak roll rate (deg/s) | 1.6 | 3.4 | 4.6 | 6.3 | 9.3 | 8.3 | |
+| Duration, settled (s) | 9.25 | 30.5 | 9.00 | 25.9 | 8.75 | 24.9 | 6-10 / 5-8 / 4-7 |
+| Stern through the wind (s) | 4.75 | 3.55 | 4.47 | 3.28 | 4.41 | 3.18 | |
+| Heading change, settled (deg) | 80.8 | 82.3 | 80.6 | 81.0 | 80.9 | 80.9 | 70-100 |
+| Heading overshoot (deg) | 2.6 | 45.4 | 2.1 | 45.0 | 1.2 | 44.2 | |
+| Mean turn rate (deg/s) | 8.7 | 13.1 | 9.0 | 13.5 | 9.3 | 13.7 | 8-14 / 10-18 / 12-22 |
+| Minimum speed (% entry) | 84.4 | 69.2 | 83.1 | 72.5 | 84.8 | 77.3 | 80-92 / 82-94 / 80-92 |
+| Maximum speed (% entry) | 99.9 | 99.9 | 99.9 | 99.9 | 100.2 | 100.0 | |
+| Time to 95% entry speed (s) | 30.3 | none in 40 s | 18.5 | 33.8 | 9.1 | 13.7 | 6-14 / 5-12 / 5-12 |
+| Distance lost downwind (BL) | 0.29 | 1.15 | 0.20 | 1.12 | -0.24 | 0.42 | 0.2-0.8 |
+| Boom rate through centreline (deg/s) | 0 | 50 | 0 | 82 | 0 | 114 | 20-60 / 30-90 / 40-120 |
+| Peak boom rate (deg/s) | 38 | 63 | 58 | 102 | 71 | 138 | |
+| Boom time across (s) | 2.25 | 5.10 | 1.91 | 3.63 | 1.92 | 2.54 | |
+| Boom leaves its old side, by the lee (deg) | | 53.5 | | 57.5 | | 61.9 | |
+| Boom at centreline, by the lee (deg) | 4.9 | 85.7 | 4.3 | 85.0 | 5.1 | 82.4 | |
+| Peak boom hull moment (kN m) | 18.8 | 21.5 | 28.9 | 29.6 | 34.5 | 34.5 | |
+| Heel excursion (deg) | 2.4 | 6.1 | 5.2 | 10.0 | 8.6 | 16.2 | 2-4 / 3-7 / 5-12 |
+| Peak roll rate (deg/s) | 1.6 | 3.4 | 4.7 | 6.3 | 8.7 | 10.1 | |
 
-The boom's leaving its old side is read from the `--series` output: the first 0.05 s sample with the swing 0.5 deg off its entry value. At TWA 140 the entry mainsheet holds the boom short of the 80 deg stop at TWS 6 and 16 (70 and 68 deg), but not at TWS 10 (79.7 deg).
+The boom's leaving its old side is read from the `--series` output: the first 0.05 s sample with the swing 0.5 deg off its entry value. At TWA 140 the entry mainsheet holds the boom short of the 80 deg stop at TWS 6 and 10 (69.5 and 78.4 deg); at TWS 16 it is on the stop.
 
 **What the gybe runs show.**
 
 - **Ordering.** The controlled gybe beats the crash at every TWS on heel excursion, peak boom rate, overshoot, speed loss and distance lost. The slow test checks this at TWS 16, together with a finite, bounded crash.
 - **Heading change** is about 81 deg, inside the assumed 70 to 100. The entry is TWA 140, and the turn is twice the 40 deg offset from dead downwind.
-- **Controlled boom rate through the centreline is 0.** Two-blocked with the car centred, the boom sits on the centreline as the wind crosses, so it never swings through it. The main changes side there once the wind presses the boom toward the new side, 4 to 5 deg by the lee. The boom's speed comes from the ease on the new side: the sheet's angle per unit of sheet grows as it is eased, so the boom runs out at 38 to 65 deg/s. With `--sheet-in 0.95` at TWS 16 the boom keeps some free arc and crosses at 29 deg/s, but only at 23 deg by the lee, and the heel excursion grows to 13 deg.
-- **The crash comes far by the lee.** The boom leaves its old side at 51 to 58 deg by the lee and crosses the centreline at 72 deg at TWS 16 and 85 to 86 deg at 6 and 10. A main eased to the stop keeps the wind on its old face until the wind is nearly forward of the boom, as in `test_sheets.cpp`. The rig model has no twist-driven early flip of the upper sail, and no leech or roll effect that would bring the boom across sooner, so a real crash gybe probably happens well before this. The crash's long settled duration (24 to 30 s) is then the autopilot recovering from a 36 to 45 deg overshoot.
-- **Crash heel** peaks before the boom crosses. Sailing by the lee with the main out rolls the boat to windward, from -5.6 to about +10.5 deg at TWS 16. The boom's arrival adds an 8 deg/s roll rate.
+- **Controlled boom rate through the centreline is 0.** Two-blocked with the car centred, the boom sits on the centreline as the wind crosses, so it never swings through it. The main changes side there once the wind presses the boom toward the new side, 4 to 5 deg by the lee. The boom's speed comes from the ease on the new side: the sheet's angle per unit of sheet grows as it is eased, so the boom runs out at 38 to 71 deg/s. With `--sheet-in 0.95` at TWS 16 the boom keeps some free arc and crosses at 29 deg/s, but only at 23 deg by the lee, and the heel excursion grows to 12.5 deg.
+- **The crash comes far by the lee.** The boom leaves its old side at 54 to 62 deg by the lee and crosses the centreline at 82 to 86 deg. A main eased to the stop keeps the wind on its old face until the wind is nearly forward of the boom, as in `test_sheets.cpp`. The rig model has no twist-driven early flip of the upper sail, and no leech or roll effect that would bring the boom across sooner, so a real crash gybe probably happens well before this. The crash's long settled duration (25 to 30 s) is then the autopilot recovering from a 44 to 45 deg overshoot.
+- **Crash heel** peaks while the boom is crossing, after the centreline and before the new side's stop. Sailing by the lee with the main out rolls the boat to windward, from -5.0 to +15.1 deg at TWS 16. The boom's arrival on the stop rolls it back at up to 10 deg/s.
 - **Main side and traveler car (fixed).** The main's side used to flip with the apparent wind at the main, and the traveler car flipped with it. With the car off centre, the sheet's reach jumped and the boom was moved inside it at once, with no hull reaction: 80 to 64.5 deg at TWS 16 from TWA 150. Now `SheetController` takes the main's side from the boom. The side changes once the boom is on or across the centreline and the wind on its face presses it further across. The car is a body on its track that moves toward the traveler setting, still relative to the main's side, at `traveler_speed` (0.5 m/s, `sheets.json`). The boom's swing is continuous, and a crash's boom now crosses later by the lee: 82 deg at TWS 16 from TWA 150, not 69. The jib's reported side follows its clew in the same way. The sheet in use still changes with the wind, so the clew is blown across onto the new sheet.
 
 ## Turning circle at 7 kn, full helm (M4 follow-up)

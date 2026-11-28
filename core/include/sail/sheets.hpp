@@ -234,9 +234,12 @@ struct BoomState {
 // clew, changing as its chord angle crosses the centreline.
 //
 // Time: each update steps the reef, the boom and the jib by the time elapsed since the previous
-// one. The first, a repeated time or a time that runs backwards steps nothing: the boom and the
-// jib are put at the angles above at rest, with the sides and the car following the wind and the
-// setting at once, and the boom adds no moment.
+// one. Until an update has moved time forward (since construction or reset()), an update steps
+// nothing: the boom and the jib are put at the angles above at rest, with the sides and the car
+// following the wind and the setting at once, and the boom adds no moment. After that, a repeated
+// time or one that runs backwards steps nothing and leaves the boom, the jib, the sides and the
+// car as the last forward step left them, the boom's hull moment included, so an extra
+// evaluation mid-manoeuvre does not drop the boom's momentum.
 class SheetController final : public ForceModule {
 public:
     // `sails` must outlive this and have the two sails `params` names. Throws
@@ -300,7 +303,7 @@ private:
     // the main the traveler's centre, the car's offset added to it.
     void trim(Sail& sail, const SheetedSailParams& p, const State& state, double t,
               double port_sheet, double starboard_sheet, const Vec3& port_lead, double flat,
-              bool can_back, double dt);
+              bool can_back, double dt, bool hold);
     // Swings the boom by dt within [lo, hi], each bound moving at its rate, and returns the new
     // swing.
     double step_boom(const State& state, const ApparentWind& wind, double dt, double lo,
@@ -318,6 +321,8 @@ private:
     Sail jib_;
     bool has_time_ = false;
     double last_time_ = 0.0;
+    // An update has stepped time forward since the last reset().
+    bool stepped_ = false;
     bool jib_backing_ = false;
     BoomState boom_;
     // m, the traveler car's body y on its track.

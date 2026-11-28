@@ -86,15 +86,14 @@ private:
 };
 
 // Who works the jib sheets through a tack or gybe. `off` leaves both sheets to the caller and the
-// jib crossing with the wind, as before there was a jib crew; `auto_trim` has the crew release the
-// old sheet and trim the new one; `manual` leaves the sheets to the player with the jib backing
-// until the old sheet is released.
+// jib crossing with the wind whatever the windward sheet holds; `auto_trim` has the crew release
+// the old sheet and trim the new one; `manual` leaves the sheets to the player with the jib
+// backing until the old sheet is released.
 enum class JibCrewMode { off, auto_trim, manual };
 
 struct JibCrewParams {
-    // s, the new sheet from where it lies to the previous working setting. The low end of S7's 2 to
-    // 3 s (docs/calibration/tack-targets.md), which brings the TWS 10 tack's new-side force and
-    // thrust back closest to the measured 2.2 to 2.9 s after head to wind.
+    // s, the new sheet from where it lies to the previous working setting; tuned in
+    // docs/calibration/tack-targets.md.
     double trim_time = 2.0;
     // s, the old sheet from fully trimmed to fully eased.
     double release_time = 0.5;

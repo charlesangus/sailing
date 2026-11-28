@@ -109,6 +109,16 @@ GustWind::GustWind(std::shared_ptr<const WindField> base, const GustParams& para
     if (!base_) throw std::invalid_argument("GustWind: base field is null");
     set_params(params);
     mean_velocity_ = base_->sample(Vec3(0.0, 0.0, 10.0), 0.0);
+    mean_velocity_.z() = 0.0;
+}
+
+Vec3 GustWind::advection(double t) const {
+    return advection_origin_ + mean_velocity_ * (t - advection_time_);
+}
+
+void GustWind::continue_advection(const GustWind& previous, double t) {
+    advection_origin_ = previous.advection(t);
+    advection_time_ = t;
 }
 
 void GustWind::set_params(const GustParams& params) {
@@ -123,8 +133,9 @@ void GustWind::set_params(const GustParams& params) {
 
 // Unit-variance field; `offset` decorrelates the direction field from the speed field.
 double GustWind::noise_field(double x, double y, double t, double offset) const {
-    const double ax = (x - mean_velocity_.x() * t) / params_.puff_scale_m;
-    const double ay = (y - mean_velocity_.y() * t) / params_.puff_scale_m;
+    const Vec3 shift = advection(t);
+    const double ax = (x - shift.x()) / params_.puff_scale_m;
+    const double ay = (y - shift.y()) / params_.puff_scale_m;
     const double az = params_.time_scale_s > 0.0 ? t / params_.time_scale_s : 0.0;
     const double n1 = simplex3(perm_, ax + offset, ay + offset, az + offset);
     const double n2 = simplex3(perm_, 2.0 * ax + offset + 17.3, 2.0 * ay + offset - 9.1,

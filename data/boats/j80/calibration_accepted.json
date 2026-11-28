@@ -5,6 +5,6 @@
     "metric": "bsp",
     "min_error_pct": -6.0,
     "max_error_pct": 0.0,
-    "reason": "owner accepted: -5.4% against the ORC certificate (-5.2% before the M7 wind field, -5.4% before the weather-helm polar); the certificate polar assumes ORC's default 411 kg crew while the sim sails the 350 kg class maximum (a 411 kg probe recovers about 2 points); bound 0.6 points beyond the residual so a drift fails, signed so a fast point is not accepted"
+    "reason": "owner accepted: -5.4% against the ORC certificate (-5.2% before the spanwise sail strips, -5.4% before the weather-helm polar); the certificate polar assumes ORC's default 411 kg crew while the sim sails the 350 kg class maximum (a 411 kg probe recovers about 2 points); bound 0.6 points beyond the residual so a drift fails, signed so a fast point is not accepted"
   }
 ]

@@ -392,7 +392,7 @@ TackMetrics tack_metrics(const SteadyResult& entry, const std::vector<TackSample
             min_bsp = p.bsp;
             min_t = p.t;
         }
-        if (i > 0) lost += (entry.vmg - p.vmg) * (p.t - s[i - 1].t);
+        if (i > i0) lost += (entry.vmg - p.vmg) * (p.t - s[i - 1].t);
     }
     m.heading_change = hc / n_end;
     m.course_change = entry.twa - ct / n_end;

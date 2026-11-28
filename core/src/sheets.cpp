@@ -318,6 +318,7 @@ void SheetController::reset(double reefed) {
     car_.reset();
     boom_ = BoomState{};
     boom_omega_ = 0.0;
+    stepped_ = false;
 }
 
 void SheetController::accumulate(const State& state, double t, Wrench& wrench) {
@@ -327,9 +328,11 @@ void SheetController::accumulate(const State& state, double t, Wrench& wrench) {
 
 void SheetController::update(const State& state, double t) {
     const double dt = has_time_ && t > last_time_ ? t - last_time_ : 0.0;
+    const bool hold = stepped_ && dt <= 0.0;
     reef_.step(dt);
     has_time_ = true;
-    last_time_ = t;
+    if (!hold) last_time_ = t;
+    if (dt > 0.0) stepped_ = true;
 
     const double backstay = controls_.backstay;
     const double main_flat = 1.0 - backstay * (1.0 - params_.main.flat_at_full_backstay);
@@ -337,16 +340,16 @@ void SheetController::update(const State& state, double t) {
                             (1.0 - controls_.jib_car * (1.0 - params_.jib_flat_with_car_aft));
 
     trim(main_, params_.main, state, t, controls_.mainsheet, controls_.mainsheet,
-         params_.traveler_centre, main_flat, false, dt);
+         params_.traveler_centre, main_flat, false, dt, hold);
     const Vec3 jib_lead = params_.jib_track_forward +
                           controls_.jib_car * (params_.jib_track_aft - params_.jib_track_forward);
     trim(jib_, params_.jib, state, t, controls_.jib_sheet_port, controls_.jib_sheet_starboard,
-         jib_lead, jib_flat, jib_backing_, dt);
+         jib_lead, jib_flat, jib_backing_, dt, hold);
 }
 
 void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& state, double t,
                            double port_sheet, double starboard_sheet, const Vec3& port_lead,
-                           double flat, bool can_back, double dt) {
+                           double flat, bool can_back, double dt, bool hold) {
     const SailState& placed = sails_.last_result().sails[sail.index];
     const ApparentWind wind = apparent_wind(
         state, placed.centre_of_effort - sails_.params().reference_point, *wind_, t);
@@ -367,9 +370,13 @@ void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& 
 
     const bool is_main = &sail == &main_;
     const bool swinging = is_main && dt > 0.0 && params_.main_swing_inertia > 0.0;
+    const bool frozen = hold && (is_main ? params_.main_swing_inertia > 0.0
+                                         : params_.jib_swing_time > 0.0);
     bool held = false;
     if (!sail.tack) {
         sail.tack = awa < 0.0 ? Tack::Port : Tack::Starboard;
+    } else if (frozen && is_main) {
+        // The boom keeps the side the last forward step gave it.
     } else if (swinging) {
         // On or across the centreline and pressed further across by the wind on its face, so a
         // boom sheeted to windward of the centreline keeps its side and one two-blocked on it
@@ -394,9 +401,13 @@ void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& 
         const double command = side * 0.5 * controls_.traveler * params_.traveler_span;
         const double previous = car_.value_or(command);
         const double reach = params_.traveler_speed * dt;
-        car_ = swinging && car_ && params_.traveler_speed > 0.0
-                   ? previous + std::clamp(command - previous, -reach, reach)
-                   : command;
+        if (frozen) {
+            car_ = previous;
+        } else {
+            car_ = swinging && car_ && params_.traveler_speed > 0.0
+                       ? previous + std::clamp(command - previous, -reach, reach)
+                       : command;
+        }
         lead.y() += side * *car_;
         previous_lead.y() += side * previous;
     }
@@ -407,7 +418,9 @@ void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& 
     const double target =
         side * (held ? sail.geometry.chord_angle(backed_swing(lead, length))
                      : std::min(free_angle, sheet_angle));
-    if (swinging) {
+    if (frozen) {
+        // The angle, and for the main boom_, stay as the last forward step left them.
+    } else if (swinging) {
         const auto bounds = [&](const Vec3& l) {
             const double outer = limit_for(l, length);
             const double inner = std::max(backed_swing(l, length), -sail.stop_swing);
@@ -427,7 +440,7 @@ void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& 
     } else {
         sail.angle = target;
     }
-    if (is_main || !sail.side || dt <= 0.0) {
+    if (is_main || !sail.side || (dt <= 0.0 && !frozen)) {
         sail.side = sail.tack;
     } else if (sail.angle * (*sail.side == Tack::Starboard ? 1.0 : -1.0) < 0.0) {
         sail.side = *sail.side == Tack::Starboard ? Tack::Port : Tack::Starboard;
@@ -492,6 +505,9 @@ double SheetController::step_boom(const State& state, const ApparentWind& wind, 
         at_limit = true;
     }
     boom_omega_ = new_rate + hull_rate;
+    // At a stop the whole impulse lands in this one step, so the hull's angular impulse does not
+    // depend on dt but the peak moment scales as 1/dt; the aero moment is explicit, taken at the
+    // rate the step began with.
     boom_.hull_moment = -inertia * (new_rate - boom_.rate) / dt;
     boom_.aero_moment = moment;
     boom_.rate = new_rate;

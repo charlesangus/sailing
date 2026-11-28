@@ -24,8 +24,8 @@ struct GustParams {
 // Decorates a base field with a spatially coherent speed and direction perturbation. The speed
 // term scales the base velocity by 1 + sigma f / U10, with U10 the base speed at 10 m, so the
 // vertical profile is kept. The direction term rotates the horizontal velocity about z. The
-// pattern is advected with the base wind at (0, 0, 10 m) at t = 0. Not thread-safe against
-// set_params.
+// pattern is advected with the base wind at (0, 0, 10 m) at t = 0, by advection(t). Not
+// thread-safe against set_params or continue_advection.
 class GustWind final : public WindField {
 public:
     // Throws std::invalid_argument for a null base, negative sigmas or time scale, or a puff
@@ -37,6 +37,13 @@ public:
     // Same validation as the constructor.
     void set_params(const GustParams& params);
     const GustParams& params() const { return params_; }
+
+    // m, the pattern's horizontal displacement at time t from where it lay at t = 0 with no
+    // advection.
+    Vec3 advection(double t) const;
+    // From time t on, advects the pattern from where `previous` had it at t, at this field's
+    // mean wind, so a field rebuilt for a new mean wind leaves the puffs where they were then.
+    void continue_advection(const GustWind& previous, double t);
 
     // Ratio of the perturbed to the unperturbed 10 m speed (1 when the speed term is off),
     // row-major with x east fastest and row 0 at the southern edge, for an n x n grid of cell
@@ -52,6 +59,8 @@ private:
     std::shared_ptr<const WindField> base_;
     GustParams params_;
     Vec3 mean_velocity_;
+    Vec3 advection_origin_ = Vec3::Zero();
+    double advection_time_ = 0.0;
     std::array<std::uint8_t, 512> perm_{};
 };
 

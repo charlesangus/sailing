@@ -146,10 +146,16 @@ void SailBoat::restart_in_place() {
     reset_boat(get_position(), heading, 0.0);
 }
 
+double SailBoat::sim_time() const {
+    return boat_ && boat_->started() ? boat_->simulation().time() : 0.0;
+}
+
 void SailBoat::apply_wind() {
     guarded("set wind", [&] {
         auto base = std::make_shared<const sail::LogProfileWind>(wind_speed_mps_, wind_from_deg_);
-        gust_ = std::make_shared<const sail::GustWind>(std::move(base), gust_params_);
+        auto gust = std::make_shared<sail::GustWind>(std::move(base), gust_params_);
+        if (gust_) gust->continue_advection(*gust_, sim_time());
+        gust_ = std::move(gust);
         wind_ = gust_;
         if (boat_) boat_->set_wind(wind_);
     });
@@ -212,9 +218,8 @@ godot::PackedFloat32Array SailBoat::get_gust_grid(const godot::Vector3& centre, 
     }
     const sail::Vec3 at = frames::godot_to_world(centre);
     out.resize(static_cast<int64_t>(n) * n);
-    const double t = boat_ ? boat_->simulation().time() : 0.0;
     try {
-        gust_->sample_speed_ratio_grid(at.x(), at.y(), size_m, n, t, out.ptrw());
+        gust_->sample_speed_ratio_grid(at.x(), at.y(), size_m, n, sim_time(), out.ptrw());
     } catch (const std::exception& e) {
         godot::UtilityFunctions::push_error("SailBoat get_gust_grid: ", e.what());
         out.clear();

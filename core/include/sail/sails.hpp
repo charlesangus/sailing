@@ -292,6 +292,8 @@ struct SailPlanCoefficients {
 
 struct SailSetResult {
     std::vector<SailState> sails;
+    // Quasi-steady: from the strips' table coefficients before the force lag and the flutter
+    // drag, which the sails' cl, cd and forces carry.
     SailPlanCoefficients plan;
     // Body frame, about the CG.
     Wrench wrench;

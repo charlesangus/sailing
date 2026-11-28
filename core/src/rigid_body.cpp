@@ -32,6 +32,7 @@ Mat6 gyroscopic_jacobian(const Mat6& m, const Vec6& nu) {
 
 constexpr int kMaxNewtonIterations = 8;
 constexpr double kNewtonTolerance = 1e-13;
+constexpr double kMinHeelScale = 1e-6;
 
 struct HeelScale {
     Vec6 value;
@@ -75,8 +76,15 @@ struct HeelMass {
 HeelMass heel_mass(const BodyProperties& body, const Mat3& rotation) {
     const double heel = heel_angle(rotation);
     const HeelScale scale = interpolate_heel_scale(body.heel_scale, heel);
-    const Vec6 root = scale.value.cwiseSqrt();
-    const Vec6 root_slope = 0.5 * scale.slope.cwiseQuotient(root);
+    // A roll term (b^2 - T^2)^2 can reach 0 and the spline can undershoot it, so the scale is
+    // floored, flat below the floor, to keep the square root and its slope finite.
+    Vec6 root;
+    Vec6 root_slope;
+    for (int j = 0; j < 6; ++j) {
+        const bool floored = !(scale.value[j] > kMinHeelScale);
+        root[j] = std::sqrt(floored ? kMinHeelScale : scale.value[j]);
+        root_slope[j] = floored ? 0.0 : 0.5 * scale.slope[j] / root[j];
+    }
     const Mat6 heeled = root.asDiagonal() * body.added_mass * root.asDiagonal();
     const Mat6 heeled_slope = root_slope.asDiagonal() * body.added_mass * root.asDiagonal() +
                               root.asDiagonal() * body.added_mass * root_slope.asDiagonal();

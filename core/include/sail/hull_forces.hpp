@@ -41,11 +41,13 @@ struct HullForceParams {
     // (N*m*s/rad, N*m*s^2/rad^2).
     DampingCoefficient sway;
     DampingCoefficient yaw;
-    // Fraction f of the integrator's ideal-fluid Munk yaw moment that this module cancels.
+    // Fraction f of the ideal-fluid Munk yaw moment that this module cancels, taken from the
+    // upright added mass. Heeled, the integrator's own Munk moment comes from the heel-frame mass,
+    // so the cancellation is exactly f only upright.
     double munk_correction_fraction = 0.0;
     // c of the heel-induced yaw moment c * u_ax * |u_ax| * sin(heel), kg*m.
     double heel_yaw_coefficient = 0.0;
-    // kg, the surge and sway diagonal of the body's added mass.
+    // kg, the surge and sway diagonal of the body's upright added mass.
     double added_mass_surge = 0.0;
     double added_mass_sway = 0.0;
 };

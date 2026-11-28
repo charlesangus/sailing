@@ -49,13 +49,10 @@ func refresh() -> void:
 	var grid: PackedFloat32Array = _boat.get_gust_grid(centre, size_m, resolution)
 	if grid.size() != resolution * resolution:
 		return
-	var bytes := PackedByteArray()
-	bytes.resize(grid.size() * 4)
-	for row in resolution:
-		var source := (resolution - 1 - row) * resolution
-		for col in resolution:
-			bytes.encode_float((row * resolution + col) * 4, grid[source + col])
-	image = Image.create_from_data(resolution, resolution, false, Image.FORMAT_RF, bytes)
+	image = Image.create_from_data(
+		resolution, resolution, false, Image.FORMAT_RF, grid.to_byte_array()
+	)
+	image.flip_y()
 	rect = Vector4(centre.x - size_m * 0.5, centre.z - size_m * 0.5, size_m, size_m)
 	if texture == null:
 		texture = ImageTexture.create_from_image(image)
