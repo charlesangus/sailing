@@ -31,6 +31,8 @@ tools/run_godot_tests.sh
 
 `tools/run_godot_tests.sh` expects the `dev` build to exist: it runs `build/dev/cli/sailsim` and the GDExtension library, then runs each `game/tests/*.gd` headless under the bootstrapped Godot.
 
+When the bootstrapped Godot exists at configure time, the build ends by running `tools/import_game.sh`, which seeds `game/.godot/extension_list.cfg` and imports the project headless so the `SailBoat` class and the `class_name` globals are registered; a fresh clone then runs `tools/godot/godot --path game res://scenes/main.tscn` straight after the build. Re-run `tools/import_game.sh` by hand after adding a `class_name` script, or after bootstrapping Godot into a tree that was configured without it. `tools/run_godot_tests.sh` runs it too.
+
 The first build compiles godot-cpp from source, which takes about 15 minutes on 4 cores. Later builds are incremental, and CI relies on a ccache cache to avoid that cost on most runs.
 
 The `release` preset (`cmake --preset release`, `cmake --build --preset release`) builds an optimised core, CLI and GDExtension with tests off. The Godot test script uses the `dev` build.
