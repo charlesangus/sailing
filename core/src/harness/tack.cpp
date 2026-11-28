@@ -87,7 +87,11 @@ std::size_t index_at(const std::vector<TackSample>& s, double t) {
 
 }  // namespace
 
-PolarBeat polar_beat(const std::filesystem::path& csv, double tws) {
+namespace {
+
+// The rows of a steady polar CSV whose cells `keep` accepts.
+template <class Keep>
+std::vector<PolarBeat> polar_rows(const std::filesystem::path& csv, Keep keep) {
     std::ifstream in(csv);
     if (!in) throw std::runtime_error("cannot read polar file '" + csv.string() + "'");
     std::vector<PolarBeat> rows;
@@ -98,7 +102,7 @@ PolarBeat polar_beat(const std::filesystem::path& csv, double tws) {
         std::stringstream ss(line);
         std::string cell;
         while (std::getline(ss, cell, ',')) f.push_back(cell);
-        if (f.size() < 18 || f[17] != "beat") continue;
+        if (f.size() < 18 || !keep(f)) continue;
         PolarBeat r;
         r.tws = std::stod(f[0]) * 0.514444;
         r.twa = std::stod(f[1]) * kDeg;
@@ -110,7 +114,10 @@ PolarBeat polar_beat(const std::filesystem::path& csv, double tws) {
         r.trim.reef = std::stod(f[14]);
         rows.push_back(r);
     }
-    if (rows.empty()) throw std::runtime_error("no beat rows in '" + csv.string() + "'");
+    return rows;
+}
+
+PolarBeat interpolate_tws(std::vector<PolarBeat> rows, double tws) {
     std::sort(rows.begin(), rows.end(),
               [](const PolarBeat& a, const PolarBeat& b) { return a.tws < b.tws; });
     PolarBeat out = rows.back();
@@ -136,6 +143,26 @@ PolarBeat polar_beat(const std::filesystem::path& csv, double tws) {
     out.tws = tws;
     out.trim.jib_sheet_starboard = out.trim.jib_sheet_port;
     return out;
+}
+
+}  // namespace
+
+PolarBeat polar_beat(const std::filesystem::path& csv, double tws) {
+    const std::vector<PolarBeat> rows =
+        polar_rows(csv, [](const std::vector<std::string>& f) { return f[17] == "beat"; });
+    if (rows.empty()) throw std::runtime_error("no beat rows in '" + csv.string() + "'");
+    return interpolate_tws(rows, tws);
+}
+
+PolarBeat polar_fixed(const std::filesystem::path& csv, double tws, double twa) {
+    const std::vector<PolarBeat> rows = polar_rows(csv, [twa](const std::vector<std::string>& f) {
+        return f[17] == "fixed" && std::abs(std::stod(f[1]) * kDeg - twa) < 0.01 * kDeg;
+    });
+    if (rows.empty()) {
+        throw std::runtime_error("no fixed rows at TWA " + std::to_string(twa / kDeg) + " deg in '" +
+                                 csv.string() + "'");
+    }
+    return interpolate_tws(rows, tws);
 }
 
 TackProfile measured_tack_profile(double time_factor, bool adaptive) {

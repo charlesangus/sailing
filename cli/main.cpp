@@ -46,6 +46,7 @@ const std::vector<Command>& commands() {
         {"tow", "steady tow resistance and side force by component over speed, as JSON", sailcli::run_tow},
         {"turn", "turning-circle manoeuvre at constant thrust and tiller, as JSON", sailcli::run_turn},
         {"tack", "scripted close-hauled tack with the auto jib crew, metrics against targets", sailcli::run_tack},
+        {"gybe", "scripted broad-reach gybe, controlled or crash, metrics against targets", sailcli::run_gybe},
         {"polar", "auto-trimmed steady polar by dynamic simulation, as CSV", sailcli::run_polar},
     };
     return table;

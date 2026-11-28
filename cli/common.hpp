@@ -83,5 +83,6 @@ int run_bench(const Args& args);
 int run_tow(const Args& args);
 int run_turn(const Args& args);
 int run_tack(const Args& args);
+int run_gybe(const Args& args);
 
 }  // namespace sailcli

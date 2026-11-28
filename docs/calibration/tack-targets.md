@@ -1,6 +1,6 @@
 # J/80 tack and gybe targets
 
-Status: **partly sourced.** No published J/80 tack measurement was found. The TWS 10 tack column is now sourced from digitised full-scale tacks in S4 (Fujin, Fair V, Sea Dragon, all tacked at 9.4 to 11 kn true wind) and S7 (the 2008 conference version of S4, with larger Fair V plots, a second Fujin tack and the measured sail-force histories), Froude-scaled to the J/80. The sail-force lag model for the tack is in "Sail force variation during tacking" below. The TWS 6 and 16 tack columns and every gybe row are still "assumption". Distance lost and the TWS 10 minimum speed are derived from the S7 traces (and, for the speed, a coast-down check) by the method in "Derived targets" below, not from S1/S3 coaching. Treat the gates as soft until real logger data (Vakaros, Velocitek or similar) is available.
+Status: **partly sourced.** No published J/80 tack measurement was found. The TWS 10 tack column is now sourced from digitised full-scale tacks in S4 (Fujin, Fair V, Sea Dragon, all tacked at 9.4 to 11 kn true wind) and S7 (the 2008 conference version of S4, with larger Fair V plots, a second Fujin tack and the measured sail-force histories), Froude-scaled to the J/80. The sail-force lag model for the tack is in "Sail force variation during tacking" below. The TWS 6 and 16 tack columns and every gybe row are still "assumption"; the gybe harness's results against them are in "Gybe sim results" below. Distance lost and the TWS 10 minimum speed are derived from the S7 traces (and, for the speed, a coast-down check) by the method in "Derived targets" below, not from S1/S3 coaching. Treat the gates as soft until real logger data (Vakaros, Velocitek or similar) is available.
 
 ## Sources
 
@@ -194,6 +194,50 @@ Entered on a broad reach to run (TWA about 140 to 150 deg, sim polar speed). No 
 | Distance lost downwind (boat lengths) | 0.2 to 0.8 | 0.2 to 0.8 | 0.2 to 0.8 | assumption |
 | Boom swing, angular rate through centreline (deg/s) | 20 to 60 | 30 to 90 | 40 to 120 | assumption (sheeted-in main, free swing is faster) |
 | Peak heel excursion (deg, relative to steady) | 2 to 4 | 3 to 7 | 5 to 12 | assumption (overshoot to the new side, larger in breeze, broach risk at 16 kn) |
+
+## Gybe sim results (`sailsim gybe`)
+
+`sailsim gybe --boat data/boats/j80 --tws N --mode controlled|crash` (harness in `core/src/harness/gybe.cpp`, slow test `core/tests/test_j80_gybe.cpp`). The boat settles on a starboard broad reach at course TWA 150 at the trim of the `sim_polar.csv` fixed row there, interpolated in TWS. The jib crew goes to auto_trim with the lazy sheet slack. After 2 s a PI yaw-rate helm bears away through dead downwind and hands over to the autopilot on the port broad reach at TWA 150. Backstay and jib car are held. Flat water, ORC log wind profile, 40 s from helm over.
+
+- **Controlled** (helm 10 deg/s): from helm over the crew sheets the main to 1 (two-blocked) and centres the traveler, both over 3 s, so the main is in before the stern passes the wind (3.4 to 3.8 s). Once the boom has passed the centreline the crew takes both back to the entry settings over 3 s. The helm hands over as the heading nears the new course.
+- **Crash** (helm 14 deg/s): the mainsheet and traveler stay at the entry trim. The helm keeps turning by the lee until the boom comes across by itself (or 80 deg by the lee), then hands over.
+- **Duration:** from helm over until the heading stays within 3 deg of the entry heading mirrored. Arrival is the first time it gets there.
+- **Heel excursion:** the largest |heel - steady heel|. The steady heel is the entry's until the boom crosses, and the entry's mirrored after.
+- **Boom:** rates are relative to the hull. Time across runs from the last instant on the old side's sheet or stop to the first on the new side's. Peak hull moment is the boom's reaction on the hull. At a stop it is one 5 ms step's inelastic impulse, so it scales with 1/dt and only compares runs at the same step.
+
+| Metric | TWS 6 ctl | TWS 6 crash | TWS 10 ctl | TWS 10 crash | TWS 16 ctl | TWS 16 crash | Target (6 / 10 / 16) |
+|---|---|---|---|---|---|---|---|
+| Duration, settled (s) | 7.30 | 31.5 | 7.05 | 25.6 | 6.55 | 22.3 | 6-10 / 5-8 / 4-7 |
+| Stern through the wind (s) | 3.76 | 2.86 | 3.48 | 2.60 | 3.36 | 2.45 | |
+| Heading change, settled (deg) | 60.7 | 61.9 | 60.6 | 60.8 | 60.4 | 60.4 | 70-100 |
+| Heading overshoot (deg) | 2.6 | 55.4 | 2.1 | 54.2 | 1.3 | 43.1 | |
+| Mean turn rate (deg/s) | 8.3 | 12.6 | 8.6 | 13.2 | 9.2 | 13.6 | 8-14 / 10-18 / 12-22 |
+| Minimum speed (% entry) | 88.0 | 68.1 | 88.0 | 75.5 | 86.5 | 79.5 | 80-92 / 82-94 / 80-92 |
+| Maximum speed (% entry) | 99.9 | 99.9 | 99.9 | 99.9 | 100.1 | 100.0 | |
+| Time to 95% entry speed (s) | 21.4 | none in 40 s | 12.8 | 24.4 | 7.9 | 10.9 | 6-14 / 5-12 / 5-12 |
+| Distance lost downwind (BL) | 0.29 | 1.53 | 0.20 | 1.26 | 0.00 | 0.55 | 0.2-0.8 |
+| Boom rate through centreline (deg/s) | 0 | 51 | 0 | 66 | 0 | 94 | 20-60 / 30-90 / 40-120 |
+| Peak boom rate (deg/s) | 34 | 63 | 56 | 89 | 74 | 128 | |
+| Boom time across (s) | 1.27 | 5.18 | 0.99 | 3.66 | 1.05 | 2.48 | |
+| Boom at centreline, by the lee (deg) | 5.0 | 85.8 | 5.0 | 78.8 | 6.9 | 68.7 | |
+| Peak boom hull moment (kN m) | 16.8 | 20.6 | 28.1 | 23.3 | 37.0 | 42.7 | |
+| Heel excursion (deg) | 2.1 | 5.7 | 3.8 | 8.7 | 7.8 | 15.0 | 2-4 / 3-7 / 5-12 |
+| Peak roll rate (deg/s) | 1.6 | 3.2 | 2.8 | 5.9 | 6.7 | 9.1 | |
+
+**What the gybe runs show.**
+
+- **Ordering.** The controlled gybe beats the crash at every TWS on heel excursion, peak boom rate, overshoot, speed loss and distance lost. The slow test checks this at TWS 16, together with a finite, bounded crash.
+- **Heading change** is about 60 deg against the assumed 70 to 100 because the entry is TWA 150, and the turn is twice the 30 deg offset from dead downwind. The band assumed a 140 to 145 deg entry. `--twa 135` is the polar's nearest fixed row for that case.
+- **Controlled boom rate through the centreline is 0.** Two-blocked with the car centred, the boom sits on the centreline as the wind crosses, so it never swings through it. The boom's speed comes from the ease on the new side: the sheet's angle per unit of sheet grows as it is eased, so the boom runs out to the shroud stop at 34 to 74 deg/s. With `--sheet-in 0.95` the boom keeps some free arc and crosses at 32 deg/s, but only at 23 deg by the lee, and at TWS 16 the heel excursion grows to 13 deg.
+- **The crash comes far by the lee:** 69 deg at TWS 16, 79 to 86 at 6 and 10. A main eased to the 80 deg stop keeps the wind on its old face until the wind is nearly forward of the boom, as in `test_sheets.cpp`. The rig model has no twist-driven early flip of the upper sail, and no leech or roll effect that would bring the boom across sooner, so a real crash gybe probably happens well before this. The crash's long settled duration (22 to 32 s) is then the autopilot recovering from a 43 to 55 deg overshoot.
+- **Crash heel** peaks before the boom crosses. Sailing by the lee with the main out rolls the boat to windward, from -5 to about +9 deg at TWS 16. The boom's arrival adds a 9 deg/s roll rate.
+- **Sheet-model artefact found:** the main's side, and the traveler car with it, flip with the apparent wind at the main and not with the boom. With the car off centre (the polar's 0.86 to leeward at TWS 16), the windward bound of the sheet's reach jumps with the flip, and the boom is moved inside it at once: 80 to 64.5 deg at TWS 16, with no hull reaction. The controlled mode centres the traveler, so it avoids this. The crash keeps it, and this moves its boom centreline crossing from 77 to 69 deg by the lee. The fix would belong in `SheetController` (take the main's side from the boom, or carry the car across with it), and has not been made here.
+
+## Turning circle at 7 kn, full helm (M4 follow-up)
+
+Under M4, `sailsim turn --speed 7 --tiller 1` never settled: heel swung to about 33 deg in a roll-yaw limit cycle. The run has constant thrust at the CG, no sails and the rudder at 35 deg. Re-run on the current physics (heel-frame added mass, the heel-yaw and Munk moments with their surge partners), **the limit cycle is gone.** After a 21 deg heel overshoot at 3 s, the boat settles within about 10 s on a steady circle: yaw rate -34.9 deg/s, 6.27 kn, heel -14.2 deg (outward), drift 12.2 deg, 10.6 m diameter from the yaw rate. It is steady to 0.01 deg from 20 to 120 s. Tiller -1 mirrors it (+14.3 deg). At tiller 0.5 the heel is 6.3 deg, and at 5 kn it is 3.5 deg.
+
+At 8.5 kn and over, a cycle remains. Thrust is 1.7 to 1.9 kN, against 0.9 kN at 7 kn. The outward heel builds past 40 deg, the drift runs to about 110 deg (the hull spins out sideways), the boat stalls to about 1.4 kn and comes upright, and the cycle repeats about every 13 s, with heel to 65 to 70 deg. At 8 kn it still settles, at 24.7 deg. This is outside anything the sailing sim reaches: the harness's thrust is the straight-line tow resistance well above hull speed, held constant along body x at the CG whatever the drift, with the rudder hard over. No sail plan supplies that thrust in a 7 to 9 m circle. Rudder stall is not the driver: at 7 kn the rudder's local angle of attack in the steady turn is only a few degrees, because the stern's sideways velocity takes up most of the 35 deg. No change was made. If a high-speed powered turn is ever needed, the thrust model (drift-dependent, or applied at a propeller position) is the first thing to revisit.
 
 ## Use and caveats
 
