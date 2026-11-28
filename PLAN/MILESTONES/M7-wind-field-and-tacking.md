@@ -68,10 +68,16 @@ and tack and gybe harnesses checked against documented targets.
   - verify: doctest: a step in AoA reaches 63% of the new Cl after τ; flutter state is set only while luffing; polar regression (`ctest -L slow`) still passes.
   - size: M
   - done: 7085fd1
-- [ ] M7.P2.T2 — Tack and gybe crew with auto/manual toggle
+- [x] M7.P2.T2 — Tack and gybe crew with auto/manual toggle
   - files: core/include/sail/crew.hpp, core/src/crew.cpp, core/include/sail/controls.hpp, gdext/src/sail_boat.cpp, game/scripts/boat_input.gd, game/scripts/settings_panel.gd, core/tests/test_crew.cpp
   - approach: Auto mode: as the bow passes head to wind the crew releases the old jib sheet, then trims the new sheet to the previous setting over 2–4 s, and moves the hiking mass across with the 2 s lag (M5). Manual mode: the player has separate release and trim actions for each jib sheet (both input devices); the crew still moves across. Gybes: boom swings when the main fills on the new side, its angular rate limited only by physics. Toggle lives in the settings panel ("Crew" section).
   - verify: doctest: in auto mode a scripted tack ends with the new jib sheet at the old setting within 4 s; in manual mode the jib stays backed until released. `test_crew_toggle.gd` headless switches modes.
+  - size: L
+  - done: 4244a1d (BoatSim defaults to JibCrewMode::off so polars/autotrim keep both sheets alike; SailBoat defaults to auto; jib backing added in sheets.cpp)
+- [ ] M7.P2.T3 — Boom and jib swing dynamics
+  - files: core/include/sail/sheets.hpp, core/src/sheets.cpp, core/tests/test_sheets.cpp, data/boats/j80/sheets.json
+  - approach: Found in M7.P2.T2: both sails' angles are set kinematically to min(|awa|, sheet angle) and flip sides instantly, so a gybe has no boom swing. Integrate a boom swing angle and rate in SheetController driven by the aero moment about the gooseneck plus boom+sail inertia, with the mainsheet as a one-sided length limit (inelastic or stiff-damped stop), the shrouds as an end stop, and the reaction moment applied to the hull. Keep steady-state angles identical so the polar is unchanged. Same treatment for the jib clew if cheap.
+  - verify: doctest: a crash gybe at 16 kn swings the boom across in a physically plausible time with a large but finite moment, no NaN; steady trims match the kinematic result; `ctest -L slow` polar unchanged.
   - size: L
 
 ## Phase 7.3: Tacking validation
