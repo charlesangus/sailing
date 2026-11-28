@@ -14,6 +14,7 @@ add_library(sailcore STATIC
     src/equilibrium.cpp
     src/foil.cpp
     src/gravity.cpp
+    src/gusts.cpp
     src/grounding.cpp
     src/harness/autopilot.cpp
     src/harness/autotrim.cpp
@@ -64,6 +65,7 @@ if(SAIL_BUILD_TESTS)
         tests/test_damping.cpp
         tests/test_foil.cpp
         tests/test_grounding.cpp
+        tests/test_gusts.cpp
         tests/test_harness.cpp
         tests/test_hull_forces.cpp
         tests/test_hull_resistance.cpp
