@@ -316,10 +316,10 @@ def render(results, args, png_name, accepted=()):
     else:
         L.append("None.")
     L += ["", "## Known differences", "",
-          "- The beat angle is reported, not gated. The sim's beat angles are 1 to 3 deg wider than the "
+          "- The beat angle is reported, not gated. The sim's beat angles are about 1 deg wider than the "
           "certificate's: both report TWA to the course over water (heading plus leeway), the Python-VPP and "
           "ORC convention.",
-          "- Upwind VMG is about 4.5% below the certificate at 6 to 10 kn, from pointing rather than boat speed.",
+          "- Upwind VMG is about 4 to 4.5% below the certificate at 6 to 10 kn, from pointing rather than boat speed.",
           "- The certificate assumes ORC's default 411 kg crew; the sim sails the 350 kg class maximum, which "
           "costs about 2 to 3% at 16 to 20 kn upwind and reaching.",
           f"- The 90 deg and downwind target is {PYVPP} main + jib rather than the certificate, whose 90 deg "

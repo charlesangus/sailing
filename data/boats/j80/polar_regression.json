@@ -4,32 +4,32 @@
   "points": [
     {
       "twa_deg": 45.0,
-      "provenance": "sim_polar.csv has no 45 deg row: linear interpolation in TWA between the TWS 10 beat row (42.0622 deg, TWA to the course over water) and the 52 deg row, weight 0.2956 on the 52 deg row.",
-      "mainsheet": 0.9606,
-      "traveler": -0.9052,
+      "provenance": "sim_polar.csv has no 45 deg row: linear interpolation in TWA between the TWS 10 beat row (39.7871 deg, TWA to the course over water) and the 52 deg row, weight 0.4268 on the 52 deg row.",
+      "mainsheet": 0.9559,
+      "traveler": -0.8630,
       "backstay": 0.0,
-      "jib_sheet": 0.9850,
-      "jib_car": 0.9318,
+      "jib_sheet": 0.9875,
+      "jib_car": 0.7945,
       "reef": 0
     },
     {
       "twa_deg": 90.0,
       "provenance": "sim_polar.csv, TWS 10, fixed row 90 deg (TWA to the course over water).",
-      "mainsheet": 0.7659,
-      "traveler": 0.0557,
+      "mainsheet": 0.7639,
+      "traveler": 0.1413,
       "backstay": 0.0,
-      "jib_sheet": 0.6200,
+      "jib_sheet": 0.6180,
       "jib_car": 0.4638,
       "reef": 0
     },
     {
       "twa_deg": 135.0,
       "provenance": "sim_polar.csv, TWS 10, fixed row 135 deg (TWA to the course over water).",
-      "mainsheet": 0.0902,
-      "traveler": 0.0872,
+      "mainsheet": 0.0557,
+      "traveler": -0.0931,
       "backstay": 0.0,
-      "jib_sheet": 0.7195,
-      "jib_car": 0.0115,
+      "jib_sheet": 0.6023,
+      "jib_car": 0.4941,
       "reef": 0
     }
   ]
