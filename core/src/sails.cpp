@@ -281,8 +281,7 @@ SailSection SailCoefficients::section(double awa, double aoa, double high) const
             cl *= 1.0 - t * t;
         }
     } else {
-        const double x = (a - opt) / params_.stall_width;
-        const double w = 1.0 / (1.0 + x * x);
+        const double w = attached_weight(beta, wrapped);
         const double s = std::sin(a);
         const double c = std::cos(a);
         cl = w * env.cl + (1.0 - w) * params_.normal_force * s * c;
@@ -297,6 +296,14 @@ SailSection SailCoefficients::section(double awa, double aoa, double high) const
     out.stalled = a > params_.aoa_design + kTiny;
     out.backed = a > kTiny && ((wrapped < 0.0) != (awa < 0.0));
     return out;
+}
+
+double SailCoefficients::attached_weight(double awa, double aoa) const {
+    const double opt = optimum_aoa(awa);
+    const double a = std::abs(std::remainder(aoa, 2.0 * kPi));
+    if (a <= opt) return 1.0;
+    const double x = (a - opt) / params_.stall_width;
+    return 1.0 / (1.0 + x * x);
 }
 
 // Where the strip between fractions a and b up the luff sits in the sail triangle, which is
@@ -643,7 +650,13 @@ void SailSet::apply_dynamics(double t) {
                 lag.cd = strip.cd;
                 lag.phase = 0.0;
             } else if (dt > 0.0 && params_.lag_chords > 0.0 && chord > kTiny && aws > kMinSpeed) {
-                const double a = std::exp(-dt * aws / (params_.lag_chords * chord));
+                // The lag is the circulation's build-up in attached flow (Wagner); the separated
+                // flat-plate normal force a sail swung across the wind carries is set up within a
+                // chord or so of travel, so that share of the force follows at once.
+                const double w = params_.sails[i].coefficients->attached_weight(
+                    strip.wind.awa_sail, strip.aoa);
+                const double tau = w * params_.lag_chords * chord / aws;
+                const double a = tau > kTiny ? std::exp(-dt / tau) : 0.0;
                 lag.cl = strip.cl + (lag.cl - strip.cl) * a;
                 lag.cd = strip.cd + (lag.cd - strip.cd) * a;
             } else if (dt > 0.0) {

@@ -115,6 +115,11 @@ public:
     // Cl = Cn sin a cos a, Cd = Cn sin^2 a. At a = a_opt this is optimal().
     SailSection section(double awa, double aoa, double high) const;
 
+    // The weight w section() puts on the envelope at `aoa` in `awa`: 1 up to a_opt, then
+    // 1 / (1 + ((a - a_opt) / stall_width)^2), the share of the section's force carried by
+    // attached flow.
+    double attached_weight(double awa, double aoa) const;
+
 private:
     SailCoefficientParams params_;
     CubicSpline cl_high_;
@@ -177,7 +182,8 @@ struct SailSetParams {
     double kheff_rise_scale = 1.0;
     double blanketing_scale = 1.0;
     // The strips' Cl and Cd follow their steady values with a first-order lag of time constant
-    // lag_chords * chord / AWS, chord the strip's mean chord. 0 turns the lag off.
+    // w lag_chords * chord / AWS, chord the strip's mean chord and w the strip's
+    // SailCoefficients::attached_weight(). 0 turns the lag off.
     double lag_chords = 3.0;
     // A luffing strip adds Cd = flutter_drag * (1 + sin(phase)) / 2 on its own area, the phase
     // advancing at flutter_strouhal * AWS / chord cycles per second.

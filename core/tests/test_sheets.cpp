@@ -355,6 +355,12 @@ Swung swing_to_steady(double twa_deg, const Controls& c, double seconds) {
     return out;
 }
 
+// rad, from a starboard-tack sail's point of view: how far the wind is past dead aft onto the
+// boom's side, negative while it is still on starboard.
+double by_the_lee(double wind_angle) {
+    return wind_angle < 0.0 ? std::numbers::pi + wind_angle : wind_angle - std::numbers::pi;
+}
+
 struct GybeRun {
     bool finite = true;
     // s, from the boom leaving its old side's limit to reaching the new side's; -1 if it did not.
@@ -367,6 +373,10 @@ struct GybeRun {
     double heel_excursion = 0.0;
     double start_swing = 0.0;
     double end_swing = 0.0;
+    // rad, how far by the lee the true wind and the apparent wind at the main were as the boom
+    // left its old side's limit; 0 if it did not.
+    double onset_twa_by_the_lee = 0.0;
+    double onset_awa_by_the_lee = 0.0;
 };
 
 // Starboard broad reach at TWA 160, TWS 16 kn, then the autopilot through dead downwind onto
@@ -420,7 +430,12 @@ GybeRun gybe(double sheet, double target_deg) {
         out.peak_roll_rate = std::max(out.peak_roll_rate, std::abs(n.angular_velocity.x()));
         out.heel_excursion =
             std::max(out.heel_excursion, std::abs(sail::heel_angle(n.rotation()) - heel0));
-        if (left < 0.0 && !b.at_limit) left = sim.time();
+        if (left < 0.0 && !b.at_limit) {
+            left = sim.time();
+            const double twa = sail::harness::course_true_wind_angle(n, *field, sim.time());
+            out.onset_twa_by_the_lee = by_the_lee(twa);
+            out.onset_awa_by_the_lee = by_the_lee(boat->sheets().main().wind.awa_sail);
+        }
         if (left >= 0.0 && out.cross_time < 0.0 && b.at_limit && b.swing * out.start_swing < 0.0) {
             out.cross_time = sim.time() - left;
         }
@@ -464,13 +479,15 @@ TEST_CASE("a crash gybe swings the boom across hard; a controlled one is gentler
                          << " deg, cross " << r->cross_time << " s, peak rate " << r->peak_rate
                          << " rad/s, peak hull moment " << r->peak_hull_moment
                          << " N m, peak roll rate " << r->peak_roll_rate / kDeg
-                         << " deg/s, heel excursion " << r->heel_excursion / kDeg << " deg");
+                         << " deg/s, heel excursion " << r->heel_excursion / kDeg
+                         << " deg, onset by the lee TWA " << r->onset_twa_by_the_lee / kDeg
+                         << " AWA " << r->onset_awa_by_the_lee / kDeg << " deg");
         REQUIRE(r->finite);
         CHECK(r->start_swing > 0.0);
         CHECK(r->end_swing < 0.0);
     }
     CHECK(crash.cross_time > 0.5);
-    CHECK(crash.cross_time < 4.0);
+    CHECK(crash.cross_time < 3.0);
     CHECK(crash.peak_rate > 1.0);
     CHECK(crash.peak_rate < 5.0);
     CHECK(crash.peak_hull_moment > 1000.0);
