@@ -41,16 +41,18 @@ and tack and gybe harnesses checked against documented targets.
   - verify: doctest: over a long sample, mean TWS equals the setting within 2% and σ matches gust strength within 10%; gust strength 0 equals the undecorated field exactly; the pattern translates at the mean wind speed. Probe (M6 UAT follow-up): with the heel-dependent hull yaw term (`heel_yaw` in data/boats/j80/hull_forces.json, Mz ∝ sin heel) a cleated 10→14 kn step on the beat heels to 39° and pins the rudder; with the field's realistic gust rise times at the "puffy offshore" preset, check the boat stays steerable with the tiller alone or with a modest ease; if not, cap the heel dependence (e.g. sin 2φ/2 or tanh) and re-check helm (~3° weather at TWA 42 / 10 kn) and the polar gate.
   - size: M
   - done: 4b05194
-- [ ] M7.P1.T3 — Wind presets and live sliders
+- [x] M7.P1.T3 — Wind presets and live sliders
   - files: data/wind/presets.json, gdext/src/sail_boat.cpp, game/scripts/settings_panel.gd, game/scenes/settings_panel.tscn
   - approach: Presets: light 6 kn, medium 10 kn, fresh 16 kn, puffy offshore (12 kn, strong gusts and shifts). Settings panel "Wind" section: preset picker plus live sliders for mean TWS, direction, gust strength, shift amplitude, applied immediately through `SailBoat`.
   - verify: `test_wind_settings.gd` headless: selecting each preset sets the sim's wind parameters; moving a slider changes the sim value.
   - size: M
-- [ ] M7.P1.T4 — Puffs visible on the water
+  - done: 4b47ac9
+- [x] M7.P1.T4 — Puffs visible on the water
   - files: game/shaders/flat_water.gdshader, game/scripts/puff_texture.gd, gdext/src/sail_boat.cpp
   - approach: Each frame (or at 10 Hz) fill a small texture (e.g. 128², ~1 km around the boat) from the core gust sampler and feed it to the water shader, which darkens and roughens the surface where wind is stronger. Expose the same texture as a reusable input so M8's ocean shader can take it over.
   - verify: `test_puff_texture.gd` headless: texture values correlate with core gust samples at the same points; UAT that puffs are readable from the helm camera.
   - size: M
+  - done: 4b47ac9
 
 ## Phase 7.2: Unsteady sails and crew
 
@@ -60,11 +62,12 @@ and tack and gybe harnesses checked against documented targets.
   - verify: doctest: at 30° heel the sideways effective mass matches the upright value within 5%; no spurious pitch moment from leeway; energy is conserved in a free roll decay (existing integrator tests pass); polar regression (`ctest -L slow`) still passes.
   - size: L
 
-- [ ] M7.P2.T1 — Sail force lag and luffing flutter
+- [x] M7.P2.T1 — Sail force lag and luffing flutter
   - files: core/src/sails.cpp, core/include/sail/sails.hpp, core/tests/test_sails.cpp
   - approach: First-order lag on each strip's Cl and Cd toward the steady value with τ = k·chord/AWS (k configurable, start ~2–4). When AoA is below the luff threshold, apply a lift loss and a small oscillating drag (flutter) whose frequency scales with AWS/chord; expose a per-strip `flutter` state for M9. Backed sails use the ±180° tables already in place.
   - verify: doctest: a step in AoA reaches 63% of the new Cl after τ; flutter state is set only while luffing; polar regression (`ctest -L slow`) still passes.
   - size: M
+  - done: 7085fd1
 - [ ] M7.P2.T2 — Tack and gybe crew with auto/manual toggle
   - files: core/include/sail/crew.hpp, core/src/crew.cpp, core/include/sail/controls.hpp, gdext/src/sail_boat.cpp, game/scripts/boat_input.gd, game/scripts/settings_panel.gd, core/tests/test_crew.cpp
   - approach: Auto mode: as the bow passes head to wind the crew releases the old jib sheet, then trims the new sheet to the previous setting over 2–4 s, and moves the hiking mass across with the 2 s lag (M5). Manual mode: the player has separate release and trim actions for each jib sheet (both input devices); the crew still moves across. Gybes: boom swings when the main fills on the new side, its angular rate limited only by physics. Toggle lives in the settings panel ("Crew" section).
