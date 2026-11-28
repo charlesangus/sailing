@@ -8,15 +8,15 @@ extends Node3D
 ## data/boats/j80/sim_polar.csv. The wind comes from the east in boat.tscn, so the start heading
 ## north is a beam reach through the harbour mouth.
 const START_TRIM := {
-	"mainsheet": 0.7639,
-	"traveler": 0.1413,
+	"mainsheet": 0.7620,
+	"traveler": 0.0183,
 	"backstay": 0.0,
 	"jib_sheet_port": 0.618,
 	"jib_sheet_starboard": 0.618,
 	"jib_car": 0.4638,
 }
 
-## BSP of the same polar row, 6.28 kn, so the boat starts at its settled speed.
+## BSP of the same polar row, 6.29 kn, so the boat starts at its settled speed.
 const START_SPEED_MPS := 3.23
 
 var _boat: Node3D
