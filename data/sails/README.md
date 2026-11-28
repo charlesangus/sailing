@@ -32,18 +32,28 @@ lines are skipped. Keys:
 - `role`: `main` or `headsail`, the sail's part in ORC's combined-rig
   method (section 5.4) and blanketing (section 5.6).
 - `kp`: ORC's quadratic viscous drag coefficient.
-- `aoa_design_deg`, `max_ease_deg`, `luff_aoa_deg`, `stall_width_deg`,
-  `normal_force_coefficient`: the angle-of-attack form used when a sail's
-  trim gives an explicit angle of attack. The optimum angle of attack at
-  apparent wind angle b is max(min(aoa_design, b), b - max_ease); the stalled
-  sail tends to a flat plate of normal-force coefficient Cn. These are not
-  ORC values. They are provisional estimates: a design angle of 25 degrees
-  for the main and 18 for the genoa, a little below the apparent wind angles
-  of maximum lift in the tables (28 degrees for the main, 20 to 27 for the
-  genoa), a main that eases out to 90 degrees off the centreline (ORC: at
-  180 degrees AWA the main is at about 90 degrees of attack), a genoa sheet
-  that runs out of ease once lift falls past 50 degrees, and Cn equal to the
-  table's drag at 180 degrees. They do not change the optimally trimmed
+- `aoa_design_deg`, `max_ease_deg`, `luff_aoa_deg`, `luff_knee_deg`,
+  `stall_width_deg`, `normal_force_coefficient`: the angle-of-attack form
+  used when a sail's trim gives an explicit angle of attack. The optimum
+  angle of attack at apparent wind angle b is max(min(aoa_design, b),
+  b - max_ease). Eased below it the lift falls linearly, and more than
+  `luff_knee_deg` below it the luff collapses, the lift reaching zero at
+  `luff_aoa_deg` (`SailCoefficients::section`). Over-trimmed, the sail blends
+  into a flat plate of normal-force coefficient Cn with a Lorentzian of
+  half-width `stall_width_deg`. These are not ORC values. They are
+  provisional estimates: a design angle of 25 degrees for the main and 18
+  for the genoa, a little below the apparent wind angles of maximum lift in
+  the tables (28 degrees for the main, 20 to 27 for the genoa), a main that
+  eases out to 90 degrees off the centreline (ORC: at 180 degrees AWA the
+  main is at about 90 degrees of attack), a genoa sheet that runs out of ease
+  once lift falls past 50 degrees, and Cn equal to the table's drag at
+  180 degrees. The stall half-widths (9 degrees main, 8 genoa) and the
+  8 degree luff knee are game-feel estimates, set so that 10 degrees of over-
+  or under-trim costs a few percent of boat speed rather than under one:
+  a soft sail's lift curve rounds over within about 5 to 10 degrees past its
+  maximum (the sail force curves in Marchaj, Aero-Hydrodynamics of Sailing,
+  1979) and its luff backs once the entry is more than a few degrees inside
+  the apparent wind. None of them changes the optimally trimmed
   coefficients, which are the tables'.
 
 ### Other ORC inputs
