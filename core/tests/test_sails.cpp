@@ -350,6 +350,107 @@ TEST_CASE("sail strips: in a height-independent wind they sum to the single-stri
     }
 }
 
+SailSetParams no_lag_params() {
+    SailSetParams p = j80_params();
+    p.lag_chords = 0.0;
+    return p;
+}
+
+double strip_tau(const SailSet& sails, std::size_t i, std::size_t k) {
+    const auto& st = sails.last_result().sails[i];
+    const double height = sails.params().sails[i].luff * sails.trim(i).reef / sail::kSailStrips;
+    const double chord = st.area * st.strips[k].area_share / height;
+    return sails.params().lag_chords * chord / st.strips[k].wind.aws_sail;
+}
+
+TEST_CASE("sail lag: an angle-of-attack step reaches 63% of the new Cl after tau") {
+    const auto w = wind(10.0, 60.0);
+    SailSet lagged(j80_params(), w);
+    SailSet steady(no_lag_params(), w);
+    const std::size_t m = lagged.index("main");
+    const State s = sailing(6.0);
+    Wrench wr;
+
+    lagged.set_trim(m, SailTrim{1.0, 1.0, 20.0 * kDeg});
+    steady.set_trim(m, SailTrim{1.0, 1.0, 20.0 * kDeg});
+    lagged.accumulate(s, 0.0, wr);
+    const double cl0 = lagged.last_result().sails[m].strips[1].cl;
+    steady.set_trim(m, SailTrim{1.0, 1.0, 12.0 * kDeg});
+    steady.accumulate(s, 0.0, wr);
+    const double cl1 = steady.last_result().sails[m].strips[1].cl;
+    REQUIRE(std::abs(cl1 - cl0) > 0.05);
+
+    lagged.set_trim(m, SailTrim{1.0, 1.0, 12.0 * kDeg});
+    const double tau = strip_tau(lagged, m, 1);
+    REQUIRE(tau > 0.01);
+    const int n = static_cast<int>(std::lround(tau / 0.005));
+    for (int i = 1; i <= n; ++i) lagged.accumulate(s, 0.005 * i, wr);
+    const double cl = lagged.last_result().sails[m].strips[1].cl;
+    const double expected = cl0 + (1.0 - std::exp(-0.005 * n / tau)) * (cl1 - cl0);
+    CHECK(cl == doctest::Approx(expected).epsilon(0.01));
+    CHECK(std::abs((cl - cl0) / (cl1 - cl0) - 0.632) < 0.03);
+}
+
+TEST_CASE("sail lag: constant inflow settles on the no-lag result, and the start is steady") {
+    const auto w = wind(10.0, 60.0);
+    SailSet lagged(j80_params(), w);
+    SailSet steady(no_lag_params(), w);
+    const State s = sailing(6.0);
+    Wrench wr;
+    steady.accumulate(s, 0.0, wr);
+    lagged.accumulate(s, 0.0, wr);
+    for (std::size_t i = 0; i < lagged.size(); ++i) {
+        for (std::size_t k = 0; k < sail::kSailStrips; ++k) {
+            CHECK(lagged.last_result().sails[i].strips[k].cl ==
+                  steady.last_result().sails[i].strips[k].cl);
+        }
+    }
+    for (int i = 1; i <= 2000; ++i) lagged.accumulate(s, 0.005 * i, wr);
+    steady.accumulate(s, 10.0, wr);
+    for (std::size_t i = 0; i < lagged.size(); ++i) {
+        CHECK((lagged.last_result().sails[i].force - steady.last_result().sails[i].force).norm() <
+              1e-6 * steady.last_result().sails[i].force.norm());
+    }
+
+    lagged.set_trim(lagged.index("main"), SailTrim{1.0, 1.0, 12.0 * kDeg});
+    lagged.accumulate(s, 10.005, wr);
+    lagged.reset();
+    lagged.set_trim(lagged.index("main"), SailTrim{1.0, 1.0, 12.0 * kDeg});
+    steady.set_trim(steady.index("main"), SailTrim{1.0, 1.0, 12.0 * kDeg});
+    lagged.accumulate(s, 0.0, wr);
+    steady.accumulate(s, 0.0, wr);
+    const std::size_t m = lagged.index("main");
+    CHECK(lagged.last_result().sails[m].strips[1].cl == steady.last_result().sails[m].strips[1].cl);
+}
+
+TEST_CASE("sail flutter: only while luffing, with a phase that advances") {
+    SailSet sails(j80_params(), wind(10.0, 60.0));
+    const std::size_t m = sails.index("main");
+    const State s = sailing(6.0);
+    Wrench wr;
+    sails.accumulate(s, 0.0, wr);
+    for (const auto& strip : sails.last_result().sails[m].strips) {
+        CHECK(strip.flutter == 0.0);
+    }
+
+    sails.set_trim(m, SailTrim{1.0, 1.0, 1.0 * kDeg});
+    double last_phase = -1.0;
+    int changes = 0;
+    for (int i = 1; i <= 200; ++i) {
+        sails.accumulate(s, 0.005 * i, wr);
+        const auto& strip = sails.last_result().sails[m].strips[1];
+        REQUIRE(strip.luffing);
+        CHECK(strip.flutter == 1.0);
+        if (strip.flutter_phase != last_phase) ++changes;
+        last_phase = strip.flutter_phase;
+    }
+    CHECK(changes > 100);
+
+    sails.set_trim(m, SailTrim{1.0, 1.0, 20.0 * kDeg});
+    sails.accumulate(s, 1.2, wr);
+    CHECK(sails.last_result().sails[m].strips[1].flutter == 0.0);
+}
+
 TEST_CASE("J/80 sail forces at TWS 10 kn" * doctest::description("report")) {
     for (const auto& [twa, boat] : {std::pair{45.0, 5.92}, std::pair{90.0, 6.27}}) {
         SailSet sails(j80_params(), wind(10.0, twa));

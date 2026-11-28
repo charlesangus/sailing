@@ -176,6 +176,13 @@ struct SailSetParams {
     double effective_height_scale = 1.0;
     double kheff_rise_scale = 1.0;
     double blanketing_scale = 1.0;
+    // The strips' Cl and Cd follow their steady values with a first-order lag of time constant
+    // lag_chords * chord / AWS, chord the strip's mean chord. 0 turns the lag off.
+    double lag_chords = 3.0;
+    // A luffing strip adds Cd = flutter_drag * (1 + sin(phase)) / 2 on its own area, the phase
+    // advancing at flutter_strouhal * AWS / chord cycles per second.
+    double flutter_strouhal = 0.2;
+    double flutter_drag = 0.1;
 };
 
 // Reads sails.json, rig.json, hull_hydro.json and the optional calibration.json (see
@@ -223,6 +230,10 @@ struct SailStrip {
     bool luffing = false;
     bool stalled = false;
     bool backed = false;
+    // 0..1: 1 while the strip luffs, else 0. For the sail's flutter, whose phase is in
+    // flutter_phase (rad, wrapped to [0, 2 pi)) and runs at St * AWS / chord.
+    double flutter = 0.0;
+    double flutter_phase = 0.0;
     // Body frame, N, acting at centre_of_effort.
     Vec3 force = Vec3::Zero();
 };
@@ -317,7 +328,8 @@ public:
     void set_wind(std::shared_ptr<const WindField> wind);
 
     // Back to the state the constructor leaves: every trim at its default and last_result() the
-    // sails placed at those trims with nothing evaluated.
+    // sails placed at those trims with nothing evaluated. The lag restarts at the next
+    // evaluation's steady values, as it does when the time runs backwards.
     void reset();
 
 private:
@@ -339,6 +351,16 @@ private:
     std::optional<std::size_t> main_;
     std::optional<std::size_t> headsail_;
     SailSetResult last_;
+
+    struct StripLag {
+        double cl = 0.0;
+        double cd = 0.0;
+        double phase = 0.0;
+    };
+    void apply_dynamics(double t);
+    std::vector<std::array<StripLag, kSailStrips>> lag_;
+    bool lag_valid_ = false;
+    double lag_time_ = 0.0;
 };
 
 }  // namespace sail

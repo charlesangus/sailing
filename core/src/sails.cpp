@@ -404,6 +404,8 @@ SailSet::SailSet(SailSetParams params, std::shared_ptr<const WindField> wind)
 void SailSet::reset() {
     trims_.assign(params_.sails.size(), SailTrim{});
     last_ = SailSetResult{};
+    lag_.assign(params_.sails.size(), {});
+    lag_valid_ = false;
     last_.sails.resize(params_.sails.size());
     place(rig_state(), last_.sails);
 }
@@ -620,6 +622,51 @@ SailPlanCoefficients SailSet::coefficients(double awa) const {
     return combine(rig, states);
 }
 
+void SailSet::apply_dynamics(double t) {
+    const double dt = lag_valid_ ? t - lag_time_ : 0.0;
+    if (lag_valid_ && dt < 0.0) lag_valid_ = false;
+    const bool snap = !lag_valid_;
+    for (std::size_t i = 0; i < last_.sails.size(); ++i) {
+        SailState& st = last_.sails[i];
+        const double reef = trims_[i].reef;
+        const double strip_height = params_.sails[i].luff * reef / kSailStrips;
+        st.cl = 0.0;
+        st.cd = 0.0;
+        for (std::size_t k = 0; k < kSailStrips; ++k) {
+            SailStrip& strip = st.strips[k];
+            StripLag& lag = lag_[i][k];
+            const double aws = strip.wind.aws_sail;
+            const double chord = strip_height > kTiny ? st.area * strip.area_share / strip_height
+                                                      : 0.0;
+            if (snap) {
+                lag.cl = strip.cl;
+                lag.cd = strip.cd;
+                lag.phase = 0.0;
+            } else if (dt > 0.0 && params_.lag_chords > 0.0 && chord > kTiny && aws > kMinSpeed) {
+                const double a = std::exp(-dt * aws / (params_.lag_chords * chord));
+                lag.cl = strip.cl + (lag.cl - strip.cl) * a;
+                lag.cd = strip.cd + (lag.cd - strip.cd) * a;
+            } else if (dt > 0.0) {
+                lag.cl = strip.cl;
+                lag.cd = strip.cd;
+            }
+            if (dt > 0.0 && chord > kTiny) {
+                lag.phase = std::fmod(
+                    lag.phase + 2.0 * kPi * params_.flutter_strouhal * aws / chord * dt, 2.0 * kPi);
+            }
+            strip.cl = lag.cl;
+            strip.cd = lag.cd;
+            strip.flutter = strip.luffing ? 1.0 : 0.0;
+            strip.flutter_phase = lag.phase;
+            strip.cd += strip.flutter * params_.flutter_drag * 0.5 * (1.0 + std::sin(lag.phase));
+            st.cl += strip.area_share * strip.cl;
+            st.cd += strip.area_share * strip.cd;
+        }
+    }
+    lag_valid_ = true;
+    lag_time_ = t;
+}
+
 void SailSet::accumulate(const State& state, double t, Wrench& wrench) {
     const RigState rig = rig_state();
     place(rig, last_.sails);
@@ -631,6 +678,7 @@ void SailSet::accumulate(const State& state, double t, Wrench& wrench) {
         }
     }
     last_.plan = combine(rig, last_.sails);
+    apply_dynamics(t);
 
     last_.wrench.clear();
     for (SailState& st : last_.sails) {
