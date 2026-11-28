@@ -95,6 +95,7 @@ and tack and gybe harnesses checked against documented targets.
   - approach: `sailsim tack --tws 10 --rate R` sails close-hauled to steady state (M5 autopilot), then follows a scripted tiller profile through the tack with auto crew, and measures the M7.P3.T1 metrics. Tune only the sail lag k, yaw damping and crew timing until within M7.P3.T1 ranges at TWS 6/10/16. ctest (`slow`) asserts the ranges at TWS 10.
   - verify: `sailsim tack` at TWS 6/10/16 reports metrics inside the targets; `ctest -L slow` passes.
   - size: L
+  - progress: harness 5c40456 (lag_chords 2, jib trim 2 s). Tack loses too little (TWS 10 min speed 84.5% vs 60–76%, distance lost 0.3 vs 1–2 LOA, heading change 73° vs 85–95° from pointing); out-of-band metrics are warnings in the slow test. Consultant diagnosing the turning-loss budget; polar recalibration (strips cost 0.5–2.5%, gate FAIL at 6 kn 75/90 and 10 kn beat VMG) running.
 - [ ] M7.P3.T3 — Gybe harness
   - files: cli/cmd_gybe.cpp, core/tests/test_j80_gybe.cpp
   - approach: `sailsim gybe --tws 16 --mode controlled|crash` runs a broad-reach to broad-reach gybe; reports boom peak angular rate, heel excursion, heading overshoot. ctest asserts no NaN/blowup in a crash gybe at 16 kn and that a controlled gybe completes with heel excursion below the crash case.
