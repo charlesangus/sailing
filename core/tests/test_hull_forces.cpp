@@ -331,3 +331,41 @@ TEST_CASE("the Munk correction is zero at rest and with no drift") {
     hull.apply(moving(Vec3(0.0, 0.8, 0.0)));
     CHECK(hull.module.last_result().munk_correction == 0.0);
 }
+
+TEST_CASE("the heel yaw moment bears the bow to windward with dynamic pressure and is zero at rest") {
+    Hull hull;
+    const double lwl = 7.146459;
+    const double tc = 0.283534;
+    CHECK(hull.params.heel_yaw_coefficient ==
+          doctest::Approx(0.12 * 0.5 * 1025.0 * lwl * lwl * tc).epsilon(1e-4));
+
+    HullForceParams without = hull.params;
+    without.heel_yaw_coefficient = 0.0;
+    HullForceModule upright_only(hull.resistance, without);
+
+    for (const double heel : {20.0, -20.0}) {
+        CAPTURE(heel);
+        const Quat heeled = sail::heel_trim_orientation(heel * kDeg, 0.0);
+
+        hull.apply(moving(Vec3::Zero(), heeled));
+        CHECK(hull.module.last_result().heel_yaw == 0.0);
+
+        for (const double u : {3.0, -1.5}) {
+            CAPTURE(u);
+            const State s = moving(Vec3(u, 0.0, 0.0), heeled);
+            const Wrench w = hull.apply(s);
+            const double yaw = hull.module.last_result().heel_yaw;
+            // Positive heel is starboard down, so the wind is from port: ahead, windward is +z.
+            CHECK(yaw * heel * u > 0.0);
+            CHECK(yaw == doctest::Approx(hull.params.heel_yaw_coefficient * u * std::abs(u) *
+                                         std::sin(heel * kDeg)));
+            Wrench base;
+            upright_only.accumulate(s, 0.0, base);
+            CHECK(w.moment.z() - base.moment.z() == doctest::Approx(yaw));
+            CHECK((w.force - base.force).norm() == 0.0);
+        }
+    }
+
+    hull.apply(moving(Vec3(3.0, 0.0, 0.0)));
+    CHECK(hull.module.last_result().heel_yaw == 0.0);
+}

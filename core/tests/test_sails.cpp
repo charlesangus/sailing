@@ -259,6 +259,36 @@ TEST_CASE("angle of attack override") {
     for (const auto& st : sails.last_result().sails) CHECK(st.backed);
 }
 
+TEST_CASE("under-trim past the knee collapses the lift to zero at the luff; over-trim stalls") {
+    for (const char* file : {"orc_main.csv", "orc_jib.csv"}) {
+        CAPTURE(file);
+        const auto sail = sail::SailCoefficients::load(kSailDir / file);
+        const auto& p = sail.params();
+        CHECK(p.luff_knee == doctest::Approx(8.0 * kDeg));
+        const double awa = 60.0 * kDeg;
+        const double opt = sail.optimum_aoa(awa);
+        const double cl_opt = sail.optimal(awa, 1.0).cl;
+        const double knee = opt - p.luff_knee;
+        REQUIRE(knee > p.luff_aoa);
+
+        CHECK(sail.section(awa, knee, 1.0).cl == doctest::Approx(cl_opt * knee / opt));
+        CHECK(sail.section(awa, knee + 1.0 * kDeg, 1.0).cl ==
+              doctest::Approx(cl_opt * (knee + 1.0 * kDeg) / opt));
+        const double mid = 0.5 * (knee + p.luff_aoa);
+        CHECK(sail.section(awa, mid, 1.0).cl == doctest::Approx(0.75 * cl_opt * mid / opt));
+        CHECK(sail.section(awa, p.luff_aoa, 1.0).cl == doctest::Approx(0.0));
+        CHECK(sail.section(awa, 0.5 * p.luff_aoa, 1.0).cl == 0.0);
+        CHECK(sail.section(awa, p.luff_aoa, 1.0).cd == doctest::Approx(sail.optimal(awa, 1.0).cd));
+
+        const double over = opt + p.stall_width;
+        const double w = 0.5;
+        const auto stalled = sail.section(awa, over, 1.0);
+        CHECK(stalled.cl == doctest::Approx(w * cl_opt + (1.0 - w) * p.normal_force *
+                                                             std::sin(over) * std::cos(over)));
+        CHECK(stalled.cl < 0.8 * cl_opt);
+    }
+}
+
 TEST_CASE("J/80 sail forces at TWS 10 kn" * doctest::description("report")) {
     for (const auto& [twa, boat] : {std::pair{45.0, 5.92}, std::pair{90.0, 6.27}}) {
         SailSet sails(j80_params(), wind(10.0, twa));

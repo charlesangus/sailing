@@ -3,7 +3,8 @@ kp,0.016
 aoa_design_deg,18
 max_ease_deg,32
 luff_aoa_deg,3
-stall_width_deg,15
+luff_knee_deg,8
+stall_width_deg,8
 normal_force_coefficient,0.95
 awa_deg,cl_high,cd_high,cl_low,cd_low
 7,0.00000,0.05000,0.00000,0.05000

@@ -82,6 +82,8 @@ HullForceParams load_hull_force_params(const std::filesystem::path& boat_dir,
              yaw_quadratic};
 
     p.munk_correction_fraction = non_negative(root.at("munk_correction").at("fraction"));
+    p.heel_yaw_coefficient = non_negative(root.at("heel_yaw").at("coefficient")) * 0.5 *
+                             p.density * lwl * lwl * tc;
     p.added_mass_surge = body.added_mass(0, 0);
     p.added_mass_sway = body.added_mass(1, 1);
     return p;
@@ -159,9 +161,12 @@ void HullForceModule::accumulate(const State& state, double t, Wrench& wrench) {
                         (params_.added_mass_sway - params_.added_mass_surge) *
                         state.linear_velocity.x() * state.linear_velocity.y();
 
+    r.heel_yaw = params_.heel_yaw_coefficient * r.u_ax * std::abs(r.u_ax) * std::sin(r.heel);
+
     const Vec3 force = hydro_body + r.damping_force;
     r.wrench.force = force;
-    r.wrench.moment = arm.cross(force) + r.damping_moment + Vec3(0.0, 0.0, r.munk_correction);
+    r.wrench.moment = arm.cross(force) + r.damping_moment +
+                      Vec3(0.0, 0.0, r.munk_correction + r.heel_yaw);
     wrench += r.wrench;
 }
 

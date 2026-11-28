@@ -154,7 +154,8 @@ SailCoefficients::SailCoefficients(SailCoefficientParams params, std::vector<dou
         throw std::invalid_argument("SailCoefficients: awa_deg must run from 0 or more to 180");
     }
     if (!(params_.kp >= 0.0) || !(params_.aoa_design > 0.0) || !(params_.max_ease >= 0.0) ||
-        !(params_.luff_aoa >= 0.0) || !(params_.stall_width > 0.0) ||
+        !(params_.luff_aoa >= 0.0) || !(params_.luff_knee >= 0.0) ||
+        !(params_.stall_width > 0.0) ||
         !(params_.normal_force >= 0.0)) {
         throw std::invalid_argument(
             "SailCoefficients: parameters must be non-negative, aoa_design and stall_width "
@@ -232,6 +233,7 @@ SailCoefficients SailCoefficients::load(const std::filesystem::path& file) {
     p.aoa_design = number("aoa_design_deg") * kDeg;
     p.max_ease = number("max_ease_deg") * kDeg;
     p.luff_aoa = number("luff_aoa_deg") * kDeg;
+    p.luff_knee = number("luff_knee_deg") * kDeg;
     p.stall_width = number("stall_width_deg") * kDeg;
     p.normal_force = number("normal_force_coefficient");
     if (!keys.empty()) throw BoatDataError(file, "unknown key '" + keys.begin()->first + "'");
@@ -273,6 +275,11 @@ SailSection SailCoefficients::section(double awa, double aoa, double high) const
     double cd = env.cd;
     if (a <= opt) {
         cl = opt > kTiny ? env.cl * (a / opt) : 0.0;
+        const double knee = opt - params_.luff_knee;
+        if (a < knee && knee > params_.luff_aoa) {
+            const double t = std::min((knee - a) / (knee - params_.luff_aoa), 1.0);
+            cl *= 1.0 - t * t;
+        }
     } else {
         const double x = (a - opt) / params_.stall_width;
         const double w = 1.0 / (1.0 + x * x);

@@ -43,6 +43,8 @@ struct HullForceParams {
     DampingCoefficient yaw;
     // Fraction f of the integrator's ideal-fluid Munk yaw moment that this module cancels.
     double munk_correction_fraction = 0.0;
+    // c of the heel-induced yaw moment c * u_ax * |u_ax| * sin(heel), kg*m.
+    double heel_yaw_coefficient = 0.0;
     // kg, the surge and sway diagonal of the body's added mass.
     double added_mass_surge = 0.0;
     double added_mass_sway = 0.0;
@@ -83,6 +85,8 @@ struct HullForceResult {
     Vec3 damping_moment = Vec3::Zero();
     // Body-frame yaw moment of the Munk correction, N*m.
     double munk_correction = 0.0;
+    // Body-frame heel-induced yaw moment, N*m.
+    double heel_yaw = 0.0;
     // Everything above, body frame, about the CG.
     Wrench wrench;
 };
@@ -106,6 +110,10 @@ struct HullForceResult {
 // canoe body sheds its cross-flow from about the maximum section aft, and slender-body theory with
 // that Kutta-like condition gives only about half the ideal-fluid moment, so this module cancels
 // the fraction f of it.
+//
+// A heeled hull's immersed body is asymmetric, and its flow turns the bow to windward: the
+// body-frame yaw moment c u_ax |u_ax| sin(heel), positive heel turning the bow to port. It scales
+// with the axial dynamic pressure, so it vanishes at rest and reverses in sternway.
 class HullForceModule final : public ForceModule {
 public:
     // A null `current` means still water.

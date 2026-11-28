@@ -46,6 +46,7 @@ struct SailCoefficientParams {
     double aoa_design = 0.0;
     double max_ease = 0.0;
     double luff_aoa = 0.0;
+    double luff_knee = 0.0;
     double stall_width = 0.0;
     // Normal-force coefficient of the fully stalled sail, a flat plate's Cn.
     double normal_force = 0.0;
@@ -104,8 +105,11 @@ public:
     SailSection optimal(double awa, double high) const;
 
     // A sail at angle of attack `aoa` (rad, any value, wrapped) in apparent wind `awa`. With a the
-    // magnitude of aoa and a_opt = optimum_aoa(awa): below a_opt the lift falls linearly to zero
-    // at a = 0 and the drag stays the envelope's; above it the coefficients blend, with weight
+    // magnitude of aoa and a_opt = optimum_aoa(awa): below a_opt the lift falls linearly toward
+    // zero at a = 0 and the drag stays the envelope's. Below the knee a_k = a_opt - luff_knee, if
+    // a_k > luff_aoa, the luff collapses: the linear lift is multiplied by 1 - t^2 with
+    // t = (a_k - a) / (a_k - luff_aoa), reaching zero at luff_aoa and joining the linear part with
+    // a continuous slope at a_k. Above a_opt the coefficients blend, with weight
     // w = 1 / (1 + ((a - a_opt) / stall_width)^2) on the envelope, into a flat plate's
     // Cl = Cn sin a cos a, Cd = Cn sin^2 a. At a = a_opt this is optimal().
     SailSection section(double awa, double aoa, double high) const;
