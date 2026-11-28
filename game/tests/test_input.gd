@@ -136,25 +136,61 @@ func _initialize() -> void:
 	_sheet_move(func(): return _boat.jib_car, func(): _pad_button(JOY_BUTTON_DPAD_RIGHT, true), func(): _pad_button(JOY_BUTTON_DPAD_RIGHT, false), "dpad right jib car", 1.0)
 	_sheet_move(func(): return _boat.jib_car, func(): _pad_button(JOY_BUTTON_DPAD_LEFT, true), func(): _pad_button(JOY_BUTTON_DPAD_LEFT, false), "dpad left jib car", -1.0)
 
-	# Helm: keys ramp to full in about 0.5 s and centre on release, the stick is proportional.
+	# Helm: a hold ramps slowly and Shift quickly, released keys leave the tiller put, the stick goes
+	# through the expo curve.
 	_reset_controls()
 	_key(KEY_D, true)
-	_run(0.3)
-	var partway: float = _boat.tiller
-	_check(partway > 0.3 and partway < 0.9, "key helm should ramp, got %f" % partway)
 	_run(0.5)
-	_check(is_equal_approx(_boat.tiller, 1.0), "key helm should reach 1, got %f" % _boat.tiller)
+	var ramped: float = _boat.tiller
+	var expected := BoatInput.HELM_TAP_STEP + BoatInput.HELM_RAMP_RATE * (0.5 - STEP)
+	_check(absf(ramped - expected) < 0.02, "key helm should ramp at the slow rate, got %f, expected %f" % [ramped, expected])
 	_key(KEY_D, false)
-	_run(0.5)
-	_check(is_equal_approx(_boat.tiller, 0.0), "key helm should self-centre, got %f" % _boat.tiller)
+	_run(1.0)
+	_check(is_equal_approx(_boat.tiller, ramped), "released keys should leave the tiller, got %f" % _boat.tiller)
+	_key(KEY_SHIFT, true)
+	_key(KEY_D, true)
+	_run(0.8)
+	_key(KEY_D, false)
+	_key(KEY_SHIFT, false)
+	_check(is_equal_approx(_boat.tiller, 1.0), "Shift should ramp the tiller to full in under a second, got %f" % _boat.tiller)
+	_input.set_process(true)
+	await _tap_key(KEY_V)
+	_check(is_zero_approx(_boat.tiller), "key V should centre the tiller, got %f" % _boat.tiller)
+	_reset_controls()
+	_tap_steer(KEY_D)
+	_tap_steer(KEY_D)
+	_run(1.0)
+	_check(is_equal_approx(_boat.tiller, 2.0 * BoatInput.HELM_TAP_STEP), "two taps should give %f, got %f" % [2.0 * BoatInput.HELM_TAP_STEP, _boat.tiller])
+	_tap_steer(KEY_A)
+	_check(is_equal_approx(_boat.tiller, BoatInput.HELM_TAP_STEP), "a tap to port should step back, got %f" % _boat.tiller)
+	_reset_controls()
 	_pad_axis(JOY_AXIS_LEFT_X, 0.5)
 	_run(STEP)
 	var scaled := (0.5 - 0.15) / (1.0 - 0.15)
-	_check(absf(_boat.tiller - scaled) < 0.01, "stick helm should be proportional, got %f" % _boat.tiller)
+	var curved := (1.0 - BoatInput.STICK_EXPO) * scaled + BoatInput.STICK_EXPO * scaled * scaled
+	_check(absf(_boat.tiller - curved) < 0.01, "stick helm should follow the expo curve, got %f, expected %f" % [_boat.tiller, curved])
+	_check(_boat.tiller < scaled, "the expo curve should soften a half stick, got %f" % _boat.tiller)
+	_pad_axis(JOY_AXIS_LEFT_X, 0.0)
+	_run(STEP)
+	_check(is_zero_approx(_boat.tiller), "a released stick should centre the tiller, got %f" % _boat.tiller)
 	_pad_axis(JOY_AXIS_LEFT_X, 0.05)
 	_run(1.0)
 	_check(is_equal_approx(_boat.tiller, 0.0), "stick inside the deadzone should give no helm, got %f" % _boat.tiller)
 	_pad_axis(JOY_AXIS_LEFT_X, 0.0)
+
+	# Sheets move at the slow rate, and at the fast one with Shift held.
+	_reset_controls()
+	_key(KEY_W, true)
+	_run(1.0)
+	_key(KEY_W, false)
+	_check(absf(_boat.mainsheet - (0.5 + BoatInput.SHEET_RATE)) < 0.01, "mainsheet should move at the slow rate, got %f" % _boat.mainsheet)
+	_reset_controls()
+	_key(KEY_SHIFT, true)
+	_key(KEY_W, true)
+	_run(1.0)
+	_key(KEY_W, false)
+	_key(KEY_SHIFT, false)
+	_check(absf(_boat.mainsheet - (0.5 + BoatInput.SHEET_FAST_RATE)) < 0.01, "Shift should move the mainsheet at the fast rate, got %f" % _boat.mainsheet)
 
 	# The jib sheet drives the leeward side on both tacks.
 	var jib_cases := [
@@ -232,24 +268,6 @@ func _initialize() -> void:
 			await process_frame
 			_input._process(STEP)
 			_check(counts[signal_case[0]] == before_count + 1, "%s %s fired %d times" % [signal_case[0], device, counts[signal_case[0]] - before_count])
-
-	# Helm hold: a tap steps the tiller by a fixed amount, the held helm keeps it, and releasing the
-	# hold lets it self-centre again.
-	_reset_controls()
-	await _tap_key(KEY_V)
-	_check(_input.helm_hold, "key V should hold the helm")
-	_input.set_process(false)
-	_tap_steer(KEY_D)
-	_tap_steer(KEY_D)
-	_run(1.0)
-	_check(is_equal_approx(_boat.tiller, 2.0 * BoatInput.HELM_TAP_STEP), "two held taps should give %f, got %f" % [2.0 * BoatInput.HELM_TAP_STEP, _boat.tiller])
-	_tap_steer(KEY_A)
-	_check(is_equal_approx(_boat.tiller, BoatInput.HELM_TAP_STEP), "a tap to port should step back, got %f" % _boat.tiller)
-	_input.set_process(true)
-	await _tap_key(KEY_V)
-	_check(not _input.helm_hold, "key V again should release the hold")
-	_run(0.5)
-	_check(is_zero_approx(_boat.tiller), "the released hold should self-centre, got %f" % _boat.tiller)
 
 	# With a panel open the helm centres, so the boat does not circle under it.
 	_reset_controls()

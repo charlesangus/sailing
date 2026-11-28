@@ -16,6 +16,8 @@ const LOOK_PITCH_MAX := deg_to_rad(30.0)
 const HELM_SIDE_RATE := 2.0
 const LOOK_YAW_RATE := 2.0
 const LOOK_PITCH_RATE := 1.0
+## Share of the boat's heel the chase camera rolls with.
+const CHASE_ROLL_FACTOR := 0.3
 
 @export var boat_path: NodePath
 @export var input_path: NodePath
@@ -26,7 +28,9 @@ const LOOK_PITCH_RATE := 1.0
 @export var chase_distance_m := 16.0
 @export var chase_height_m := 5.0
 @export var chase_target_height_m := 2.5
-@export var chase_time_constant_s := 1.0
+## Time constant of the critically damped spring on the chase heading. The spring follows the
+## heading's rate as well, so a steady turn keeps the boat at the same place in the frame.
+@export var chase_time_constant_s := 0.3
 
 @export_group("Orbit")
 @export var orbit_distance_m := 22.0
@@ -56,6 +60,8 @@ var _boat: Node3D
 var _input: Node
 var _camera: Camera3D
 var _azimuth := 0.0
+var _azimuth_rate := 0.0
+var _target_azimuth := 0.0
 var _look_yaw := 0.0
 var _look_pitch := 0.0
 var _helm_side := 1.0
@@ -109,6 +115,8 @@ func _process(delta: float) -> void:
 	if _snap_pending:
 		_snap_pending = false
 		_azimuth = _behind_azimuth()
+		_target_azimuth = _azimuth
+		_azimuth_rate = 0.0
 	_update_cameras(delta)
 
 
@@ -135,9 +143,9 @@ func _apply_mode() -> void:
 func _update_cameras(delta: float) -> void:
 	match mode:
 		Mode.CHASE:
-			var alpha := 1.0 if delta <= 0.0 else 1.0 - exp(-delta / maxf(chase_time_constant_s, 0.01))
-			_azimuth = lerp_angle(_azimuth, _behind_azimuth(), alpha)
+			_follow_heading(delta)
 			_place(chase_distance_m, chase_height_m, chase_target_height_m)
+			_camera.rotate_object_local(Vector3.BACK, CHASE_ROLL_FACTOR * asin(clampf(_boat.global_transform.basis.x.y, -1.0, 1.0)))
 		Mode.ORBIT:
 			var yaw := _camera_axis(&"orbit_right", &"orbit_left")
 			var pitch := _camera_axis(&"orbit_up", &"orbit_down")
@@ -151,6 +159,26 @@ func _update_cameras(delta: float) -> void:
 			var pitch := _camera_axis(&"orbit_up", &"orbit_down")
 			_look_by(yaw * LOOK_YAW_RATE * delta, pitch * LOOK_PITCH_RATE * delta)
 			_update_helm(delta)
+
+
+# Exact step of a critically damped spring on the angle between the camera azimuth and the heading,
+# relative to the heading's own rate.
+func _follow_heading(delta: float) -> void:
+	var target := _behind_azimuth()
+	if delta <= 0.0:
+		_azimuth = target
+		_target_azimuth = target
+		_azimuth_rate = 0.0
+		return
+	var target_rate := angle_difference(_target_azimuth, target) / delta
+	_target_azimuth = target
+	var omega := 1.0 / maxf(chase_time_constant_s, 0.01)
+	var error := angle_difference(target, _azimuth)
+	var rel_rate := _azimuth_rate - target_rate
+	var c := rel_rate + omega * error
+	var decay := exp(-omega * delta)
+	_azimuth = wrapf(target + (error + c * delta) * decay, -PI, PI)
+	_azimuth_rate = target_rate + (rel_rate - omega * c * delta) * decay
 
 
 # The same stick and keys orbit in orbit mode and look around in helm mode. Positive look yaw is

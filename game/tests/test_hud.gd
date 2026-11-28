@@ -54,7 +54,26 @@ func _initialize() -> void:
 	quit(0)
 
 
+func _check_trim_cues() -> void:
+	var state := {"main_aoa_deg": 25.0, "main_optimum_aoa_deg": 25.0}
+	_check(is_zero_approx(Hud.trim_error_deg(state, "main")), "an optimal sail should have no trim error")
+	_check(is_nan(Hud.trim_error_deg(state, "jib")), "a missing sail should have no trim error")
+	state["main_aoa_deg"] = -30.0
+	_check(is_equal_approx(Hud.trim_error_deg(state, "main"), 5.0), "the trim error should use |AoA|")
+	_check(Hud.trim_cue(0.0) == Hud.Cue.OK and Hud.trim_cue(5.0) == Hud.Cue.OK, "within the band is ok")
+	_check(Hud.trim_cue(Hud.TRIM_LUFF_ERROR_DEG - 0.1) == Hud.Cue.LUFF, "below the band is luff")
+	_check(Hud.trim_cue(Hud.TRIM_STALL_ERROR_DEG + 0.1) == Hud.Cue.STALL, "above the band is stall")
+	_check(Hud.trend_arrow(0.5) == "↑" and Hud.trend_arrow(-0.5) == "↓" and Hud.trend_arrow(0.0) == "–", "trend arrows are wrong")
+	var visual := BoatVisual.new()
+	visual._main_material = StandardMaterial3D.new()
+	_check(visual._sail_colour({"main_aoa_deg": 25.0, "main_optimum_aoa_deg": 25.0}, "main") == BoatVisual.SAIL_COLOUR, "an optimal sail should be plain")
+	_check(visual._sail_colour({"main_aoa_deg": 40.0, "main_optimum_aoa_deg": 25.0}, "main") == BoatVisual.STALL_COLOUR, "a stalled sail should be tinted")
+	_check(visual._sail_colour({"main_aoa_deg": 10.0, "main_optimum_aoa_deg": 25.0}, "main") == BoatVisual.LUFF_COLOUR, "a luffing sail should be tinted")
+	visual.free()
+
+
 func _run(main: Node) -> void:
+	_check_trim_cues()
 	var boat: Node3D = main.get_node("Boat")
 	var hud: Hud = main.get_node("Hud")
 	var panel: SettingsPanel = main.get_node("SettingsPanel")
@@ -68,7 +87,9 @@ func _run(main: Node) -> void:
 	var bsp_after: float = boat.get_state()["bsp_kn"]
 	_check(bsp_before > 5.0, "the boat should start at speed: %f kn" % bsp_before)
 	_check(bsp_after > 5.0, "the boat did not keep sailing: %f -> %f" % [bsp_before, bsp_after])
-	_check(not boat.get_state()["main_luffing"] and not boat.get_state()["jib_luffing"], "the sails should be drawing at the start")
+	var hud_state: Dictionary = boat.get_state()
+	_check(Hud.trim_cue(Hud.trim_error_deg(hud_state, "main")) != Hud.Cue.STALL, "the main should not read stalled at the start: %f" % Hud.trim_error_deg(hud_state, "main"))
+	_check(hud.main_meter != null and hud.jib_meter != null and not is_nan(hud.main_meter.error_deg), "the trim meters should show an error")
 	await create_timer(0.3).timeout
 	_check(hud.readout.text != text_before, "the readout did not update on its own")
 	hud.refresh()

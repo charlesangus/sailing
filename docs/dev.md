@@ -90,16 +90,17 @@ The same seed gives a byte-identical PNG; its sha256 is recorded in `meta.json`.
 
 ## Game input
 
-Actions are declared in `game/project.godot` and read by `game/scripts/boat_input.gd`, which sets the controls of the `SailBoat` at its `boat_path` each frame. Every action is bound on both devices except helm hold, which the stick does not need. Held controls move at a fixed rate, scaled by the trigger or stick strength on a pad.
+Actions are declared in `game/project.godot` and read by `game/scripts/boat_input.gd`, which sets the controls of the `SailBoat` at its `boat_path` each frame. Every action is bound on both devices except helm centre and fast trim, which the pad does not need. Held controls move at a fixed rate, scaled by the trigger or stick strength on a pad. Holding Shift (`trim_fast`) moves the tiller ramp and the sheet, backstay and jib car controls at their fast rates.
 
 | Action | Keyboard | Gamepad | Effect |
 | --- | --- | --- | --- |
-| steer left / right | A, D or Left, Right | left stick X | tiller; right turns the boat to starboard |
-| helm hold | V | none; the stick already holds any angle | toggles whether released steer keys keep the tiller where it is |
-| mainsheet in / out | W / S | right trigger / right bumper | 0.25 of travel per s |
-| jib sheet in / out | E / Q | left trigger / left bumper | leeward jib sheet, 0.25 of travel per s |
+| steer left / right | A, D or Left, Right | left stick X | tiller; right turns the boat to starboard. A tap nudges 0.03 (about 1 degree), a hold ramps 0.6 per s (2 per s with Shift), released keys leave it where it is; the stick goes through an expo curve and centres when let go |
+| helm centre | V | none; the stick centres itself | sets the tiller to zero |
+| fast trim | Shift (held) | none | fast rate for the tiller ramp, sheets, backstay and jib car |
+| mainsheet in / out | W / S | right trigger / right bumper | 0.12 of travel per s, 0.25 with Shift |
+| jib sheet in / out | E / Q | left trigger / left bumper | leeward jib sheet, 0.12 of travel per s, 0.25 with Shift |
 | traveler windward / leeward | R / F | d-pad up / down | 0.5 per s over -1..1 |
-| backstay on / off | T / G | right stick up / down, chase mode only | 0.25 per s (an in/out pair, not a toggle) |
+| backstay on / off | T / G | right stick up / down, chase mode only | 0.12 per s, 0.25 with Shift (an in/out pair, not a toggle) |
 | jib car forward / aft | Z / X | d-pad left / right | 0.25 per s |
 | reef toggle | B | A | shakes out or reefs |
 | camera switch | C | Y | `camera_switch_requested` signal; the camera rig cycles chase, orbit, helm |
@@ -114,11 +115,13 @@ Debug HUD: `game/scripts/hud.gd` shows BSP, TWS/TWD/TWA (and course TWA), AWS/AW
 
 Settings panel: `game/scripts/settings_panel.gd` is a stack of collapsible sections; `register_section(title, control)` adds one. Wind (TWS 0 to 30 kn, direction 0 to 359) is the first. The sim is not paused while it is open, so wind changes show immediately and `BoatInput` keeps polling the action that closes it. Vertical focus neighbours form a ring; sliders change with left/right (keys or d-pad).
 
-Helm: the stick sets the tiller directly (deadzone 0.15, rescaled). A steer key press first steps the tiller by 0.03, whatever the frame rate, and holding the key then ramps it to full in about 0.5 s. Released, it self-centres at 4 per s, unless helm hold (V) is on: then the tiller stays where the keys left it, so taps nudge it in 0.03 steps and it holds a small steady angle, such as the degree or so of rudder the start course needs. V again turns the hold off and the tiller centres. While the settings panel is open the stick and keys are ignored and the tiller centres, or stays put under helm hold.
+Helm: the tiller holds its position by default, like a real one. A steer key press steps it by 0.03 (about 1 degree of the 35 degree lock), whatever the frame rate, and holding the key then ramps it at 0.6 per s (about 21 degrees of rudder per s), or 2 per s with Shift. Released keys leave it where it is, so a small steady angle holds; V (helm centre) zeroes it. The stick sets the tiller directly (deadzone 0.15, rescaled) through the curve `0.4 x + 0.6 x |x|`, so small corrections are fine, and releasing it centres the tiller. While the settings panel is open the stick and keys are ignored and the tiller centres at 4 per s so the boat does not circle under it.
+
+Trim cues: `get_state()` has `main_optimum_aoa_deg` and `jib_optimum_aoa_deg`, the angle of attack of the sail's coefficient table at the current apparent wind. The HUD and sail colours use the trim error, |AoA| minus that optimum: LUFF below -8 degrees, STALL above +8, ok between (`Hud.TRIM_LUFF_ERROR_DEG`, `Hud.TRIM_STALL_ERROR_DEG`). Each sail has a meter with the optimum at the centre, luff to the left, and the BSP line shows a trend arrow from the last 2 s. The core's own `luffing` and `stalled` flags no longer drive the cues.
 
 Jib sheet: it acts on the sheet of the side the jib is on. `awa_deg >= 0` (wind over the starboard side) is starboard tack with the jib to port, so the port sheet is driven; otherwise the starboard sheet.
 
-Cameras: `game/scripts/camera_rig.gd` holds three modes. Chase sits 16 m behind and 5 m above the boat on a heading smoothed with a 1 s time constant, and ignores heel. Orbit circles the boat at 22 m and 20 degrees to start, with the limits above, and the camera stays above the water. Helm is a camera on the hull frame, 0.5 m to the windward side of the tiller and 1.65 m above the flotation plane (1 m over the deck), looking 8 degrees down; right mouse drag, the right stick or J / L / I / K look around (100 degrees to each side).
+Cameras: `game/scripts/camera_rig.gd` holds three modes. Chase sits 16 m behind and 5 m above the boat on a heading followed by a critically damped spring (0.3 s time constant, with the heading's rate fed forward so a steady turn does not lag), and rolls by 30% of the boat's heel. Orbit circles the boat at 22 m and 20 degrees to start, with the limits above, and the camera stays above the water. Helm is a camera on the hull frame, 0.5 m to the windward side of the tiller and 1.65 m above the flotation plane (1 m over the deck), looking 8 degrees down; right mouse drag, the right stick or J / L / I / K look around (100 degrees to each side).
 
 The right stick is the backstay on a pad in chase mode only: the rig clears `BoatInput.pad_backstay_enabled` in orbit and helm modes, where the stick orbits or looks around instead. A pad player trims the backstay from the chase camera; the backstay keys work in every mode. The pad backstay is the separate actions `backstay_pad_on` and `backstay_pad_off`.
 

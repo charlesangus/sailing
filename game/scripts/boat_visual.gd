@@ -14,6 +14,7 @@ const APPENDAGE_COLOUR := Color(0.12, 0.13, 0.15)
 const SPAR_COLOUR := Color(0.55, 0.57, 0.6)
 const SAIL_COLOUR := Color(0.95, 0.93, 0.86)
 const LUFF_COLOUR := Color(0.95, 0.72, 0.55)
+const STALL_COLOUR := Color(0.8, 0.62, 0.62)
 
 const MAST_RADIUS := 0.055
 const BOOM_RADIUS := 0.047
@@ -140,6 +141,18 @@ func build() -> bool:
 	return true
 
 
+func _sail_colour(state: Dictionary, sail: String) -> Color:
+	var error := Hud.trim_error_deg(state, sail)
+	if is_nan(error):
+		return SAIL_COLOUR
+	match Hud.trim_cue(error):
+		Hud.Cue.LUFF:
+			return LUFF_COLOUR
+		Hud.Cue.STALL:
+			return STALL_COLOUR
+	return SAIL_COLOUR
+
+
 ## Poses the hull frame, boom, rudder and sails from the boat's current state.
 func update_from_state() -> void:
 	var state: Dictionary = _boat.get_state()
@@ -156,8 +169,8 @@ func update_from_state() -> void:
 	jib_sail.position = _jib_geometry["tack"]
 	jib_sail.basis = Basis(_luff_axis(_jib_geometry), jib_swing)
 
-	_main_material.albedo_color = LUFF_COLOUR if state.get("main_luffing", false) else SAIL_COLOUR
-	_jib_material.albedo_color = LUFF_COLOUR if state.get("jib_luffing", false) else SAIL_COLOUR
+	_main_material.albedo_color = _sail_colour(state, "main")
+	_jib_material.albedo_color = _sail_colour(state, "jib")
 
 
 # The sail's chord angle is measured in the body xy plane from dead aft, positive with the clew to

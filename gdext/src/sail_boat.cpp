@@ -33,6 +33,11 @@ double wrap_360(double deg) {
     return w < 0.0 ? w + 360.0 : w;
 }
 
+// The angle of attack at which the sail's coefficient table is tuned, for the wind the sail sees now.
+double optimum_aoa_deg(const sail::BoatSim& boat, std::size_t index, const sail::SheetedSailState& st) {
+    return to_deg(boat.sails().params().sails.at(index).coefficients->optimum_aoa(st.wind.awa_sail));
+}
+
 bool finite(const sail::State& s) {
     return s.position.allFinite() && s.orientation.coeffs().allFinite() &&
            s.linear_velocity.allFinite() && s.angular_velocity.allFinite();
@@ -399,9 +404,11 @@ godot::Dictionary SailBoat::build_state() const {
         d["main_angle_deg"] = to_deg(main.angle);
         d["main_aoa_deg"] = to_deg(main.aoa);
         d["main_luffing"] = main.luffing;
+        if (main_index_) d["main_optimum_aoa_deg"] = optimum_aoa_deg(boat, *main_index_, main);
         d["jib_angle_deg"] = to_deg(jib.angle);
         d["jib_aoa_deg"] = to_deg(jib.aoa);
         d["jib_luffing"] = jib.luffing;
+        if (jib_index_) d["jib_optimum_aoa_deg"] = optimum_aoa_deg(boat, *jib_index_, jib);
         const auto& sails = boat.sails().last_result().sails;
         if (main_index_ && *main_index_ < sails.size()) {
             d["main_stalled"] = sails[*main_index_].stalled;

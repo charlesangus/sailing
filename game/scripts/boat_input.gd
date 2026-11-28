@@ -6,11 +6,16 @@ signal camera_switch_requested
 signal mark_drop_requested
 signal settings_toggled
 
-const SHEET_RATE := 0.25
+const SHEET_RATE := 0.12
+const SHEET_FAST_RATE := 0.25
 const TRAVELER_RATE := 0.5
-const HELM_RAMP_RATE := 2.0
+const HELM_RAMP_RATE := 0.6
+const HELM_FAST_RAMP_RATE := 2.0
 const HELM_CENTRE_RATE := 4.0
+## About 1 degree of rudder at the 35 degree lock.
 const HELM_TAP_STEP := 0.03
+## Share of the squared stick curve in the blend with the linear one.
+const STICK_EXPO := 0.6
 
 @export var boat_path: NodePath
 ## Cleared by the camera rig while the right stick orbits the camera, so it does not also trim the
@@ -19,11 +24,10 @@ var pad_backstay_enabled := true
 ## Cleared while a UI panel is open so the d-pad and keys act on the UI alone. The settings action
 ## keeps working so the panel can be closed.
 var controls_enabled := true
-## Set by the helm_hold key: released steer keys leave the tiller where it is instead of centring.
-var helm_hold := false
 
 var _boat: Node
 var _key_steer_direction := 0.0
+var _stick_active := false
 
 
 func _ready() -> void:
@@ -40,26 +44,27 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed(&"settings_toggle"):
 		settings_toggled.emit()
 	if not controls_enabled:
-		# The sim keeps running under a panel, so a tiller left over would circle the boat.
 		_boat.tiller = _released_helm(_boat.tiller, delta)
 		return
 
-	if Input.is_action_just_pressed(&"helm_hold"):
-		helm_hold = not helm_hold
-	_boat.tiller = _next_helm(_boat.tiller, delta)
-	_boat.mainsheet = _held(_boat.mainsheet, &"mainsheet_in", &"mainsheet_out", SHEET_RATE * delta, 0.0, 1.0)
+	var fast := Input.is_action_pressed(&"trim_fast")
+	var sheet_step := (SHEET_FAST_RATE if fast else SHEET_RATE) * delta
+	if Input.is_action_just_pressed(&"helm_centre"):
+		_boat.tiller = 0.0
+	_boat.tiller = _next_helm(_boat.tiller, delta, fast)
+	_boat.mainsheet = _held(_boat.mainsheet, &"mainsheet_in", &"mainsheet_out", sheet_step, 0.0, 1.0)
 
 	var jib_in := Input.get_action_strength(&"jib_sheet_in")
 	var jib_out := Input.get_action_strength(&"jib_sheet_out")
 	if jib_in != jib_out:
 		if _leeward_is_port():
-			_boat.jib_sheet_port = clampf(_boat.jib_sheet_port + (jib_in - jib_out) * SHEET_RATE * delta, 0.0, 1.0)
+			_boat.jib_sheet_port = clampf(_boat.jib_sheet_port + (jib_in - jib_out) * sheet_step, 0.0, 1.0)
 		else:
-			_boat.jib_sheet_starboard = clampf(_boat.jib_sheet_starboard + (jib_in - jib_out) * SHEET_RATE * delta, 0.0, 1.0)
+			_boat.jib_sheet_starboard = clampf(_boat.jib_sheet_starboard + (jib_in - jib_out) * sheet_step, 0.0, 1.0)
 
 	_boat.traveler = _held(_boat.traveler, &"traveler_leeward", &"traveler_windward", TRAVELER_RATE * delta, -1.0, 1.0)
-	_boat.backstay = clampf(_boat.backstay + _backstay_push() * SHEET_RATE * delta, 0.0, 1.0)
-	_boat.jib_car = _held(_boat.jib_car, &"jib_car_aft", &"jib_car_forward", SHEET_RATE * delta, 0.0, 1.0)
+	_boat.backstay = clampf(_boat.backstay + _backstay_push() * sheet_step, 0.0, 1.0)
+	_boat.jib_car = _held(_boat.jib_car, &"jib_car_aft", &"jib_car_forward", sheet_step, 0.0, 1.0)
 
 	if Input.is_action_just_pressed(&"reef_toggle"):
 		_boat.reef = 0.0 if _boat.reef >= 0.5 else 1.0
@@ -83,13 +88,17 @@ func _backstay_push() -> float:
 	return on - off
 
 
-# The stick sets the tiller directly. A key press steps it by HELM_TAP_STEP and holding ramps it, so
-# a tap is the same nudge at any frame rate. Released keys let it self-centre unless the helm is
-# held, which lets the keys keep the small steady angle the stick can hold.
-func _next_helm(current: float, delta: float) -> float:
+# The stick sets the tiller directly, through an expo curve for fine corrections, and recentres it
+# when let go. A key press steps the tiller by HELM_TAP_STEP and holding ramps it; released keys
+# leave it where it is, so a small steady angle holds until the helm_centre key zeroes it.
+func _next_helm(current: float, delta: float, fast: bool) -> float:
 	var stick := Input.get_axis(&"steer_axis_left", &"steer_axis_right")
 	if stick != 0.0:
-		return clampf(stick, -1.0, 1.0)
+		_stick_active = true
+		return clampf(_stick_curve(stick), -1.0, 1.0)
+	if _stick_active:
+		_stick_active = false
+		return 0.0
 	var keys := Input.get_axis(&"steer_left", &"steer_right")
 	var direction := signf(keys)
 	var pressed_now := direction != _key_steer_direction
@@ -97,12 +106,18 @@ func _next_helm(current: float, delta: float) -> float:
 	if keys != 0.0 and pressed_now:
 		return clampf(current + direction * HELM_TAP_STEP, -1.0, 1.0)
 	if keys != 0.0:
-		return clampf(current + keys * HELM_RAMP_RATE * delta, -1.0, 1.0)
-	return _released_helm(current, delta)
+		var rate := HELM_FAST_RAMP_RATE if fast else HELM_RAMP_RATE
+		return clampf(current + keys * rate * delta, -1.0, 1.0)
+	return current
 
 
+func _stick_curve(x: float) -> float:
+	return (1.0 - STICK_EXPO) * x + STICK_EXPO * x * absf(x)
+
+
+# The sim keeps running under a panel, so a tiller left over would circle the boat.
 func _released_helm(current: float, delta: float) -> float:
-	return current if helm_hold else move_toward(current, 0.0, HELM_CENTRE_RATE * delta)
+	return move_toward(current, 0.0, HELM_CENTRE_RATE * delta)
 
 
 # awa_deg is positive with the wind over the starboard side, so the jib is to port and the port

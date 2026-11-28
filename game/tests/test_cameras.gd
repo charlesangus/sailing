@@ -86,14 +86,16 @@ func _run(main: Node) -> void:
 	var offset := camera.global_position - boat.global_position
 	_check(offset.dot(forward) < -0.9 * rig.chase_distance_m, "chase camera is not behind the boat: %s" % offset)
 	_check(absf(offset.y - (rig.chase_height_m)) < 0.5, "chase height off: %f" % offset.y)
-	_check(absf(camera.global_transform.basis.x.y) < 1e-4, "chase horizon is not level")
 	_check(camera.is_current(), "chase camera is not current")
 	_check(root.get_camera_3d() == camera, "the viewport camera is not the chase camera")
 
-	# Heel does not tilt the chase view.
-	boat.rotate_object_local(Vector3.FORWARD, 0.4)
+	# The chase view rolls with a share of the boat's heel.
 	await _frames(2)
-	_check(absf(camera.global_transform.basis.x.y) < 1e-4, "chase horizon follows heel")
+	var roll := asin(camera.global_transform.basis.x.y)
+	var want := CameraRig.CHASE_ROLL_FACTOR * asin(boat.global_transform.basis.x.y)
+	_check(absf(roll - want) < 2e-3, "chase roll %f should be %f" % [roll, want])
+	var heel := deg_to_rad(float(boat.get_state()["heel_deg"]))
+	_check(absf(absf(roll) - CameraRig.CHASE_ROLL_FACTOR * absf(heel)) < 0.01, "chase roll %f is not a share of the heel %f" % [roll, heel])
 	boat.global_transform = Transform3D(Basis.IDENTITY, boat.global_position)
 
 	# Keyboard cycles chase -> orbit -> helm -> chase.
