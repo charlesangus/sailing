@@ -148,7 +148,9 @@ void SailBoat::restart_in_place() {
 
 void SailBoat::apply_wind() {
     guarded("set wind", [&] {
-        wind_ = std::make_shared<const sail::LogProfileWind>(wind_speed_mps_, wind_from_deg_);
+        auto base = std::make_shared<const sail::LogProfileWind>(wind_speed_mps_, wind_from_deg_);
+        gust_ = std::make_shared<const sail::GustWind>(std::move(base), gust_params_);
+        wind_ = gust_;
         if (boat_) boat_->set_wind(wind_);
     });
     state_stale_ = true;
@@ -172,6 +174,52 @@ void SailBoat::set_wind_direction_deg(double from_deg) {
     }
     wind_from_deg_ = wrap_360(from_deg);
     apply_wind();
+}
+
+void SailBoat::set_gust_strength_kn(double knots) {
+    if (!std::isfinite(knots) || knots < 0.0) {
+        godot::UtilityFunctions::push_error("SailBoat: gust strength must be finite and >= 0 kn");
+        return;
+    }
+    gust_params_.sigma_speed_kn = knots;
+    apply_wind();
+}
+
+void SailBoat::set_shift_deg(double degrees) {
+    if (!std::isfinite(degrees) || degrees < 0.0) {
+        godot::UtilityFunctions::push_error("SailBoat: wind shift must be finite and >= 0 deg");
+        return;
+    }
+    gust_params_.sigma_dir_deg = degrees;
+    apply_wind();
+}
+
+void SailBoat::set_puff_scale_m(double metres) {
+    if (!std::isfinite(metres) || metres <= 0.0) {
+        godot::UtilityFunctions::push_error("SailBoat: puff scale must be finite and > 0 m");
+        return;
+    }
+    gust_params_.puff_scale_m = metres;
+    apply_wind();
+}
+
+godot::PackedFloat32Array SailBoat::get_gust_grid(const godot::Vector3& centre, double size_m,
+                                                  int n) const {
+    godot::PackedFloat32Array out;
+    if (!gust_ || n < 1 || n > 1024 || !std::isfinite(size_m) || size_m <= 0.0) {
+        godot::UtilityFunctions::push_error("SailBoat get_gust_grid: no gust field or bad size");
+        return out;
+    }
+    const sail::Vec3 at = frames::godot_to_world(centre);
+    out.resize(static_cast<int64_t>(n) * n);
+    const double t = boat_ ? boat_->simulation().time() : 0.0;
+    try {
+        gust_->sample_speed_ratio_grid(at.x(), at.y(), size_m, n, t, out.ptrw());
+    } catch (const std::exception& e) {
+        godot::UtilityFunctions::push_error("SailBoat get_gust_grid: ", e.what());
+        out.clear();
+    }
+    return out;
 }
 
 void SailBoat::apply_controls(const sail::Controls& controls) {
@@ -498,6 +546,16 @@ void SailBoat::_bind_methods() {
     ClassDB::bind_static_method(cls, D_METHOD("hull_to_local_basis"),
                                 &SailBoat::hull_to_local_basis);
 
+    ClassDB::bind_method(D_METHOD("set_gust_strength_kn", "knots"),
+                         &SailBoat::set_gust_strength_kn);
+    ClassDB::bind_method(D_METHOD("get_gust_strength_kn"), &SailBoat::get_gust_strength_kn);
+    ClassDB::bind_method(D_METHOD("set_shift_deg", "degrees"), &SailBoat::set_shift_deg);
+    ClassDB::bind_method(D_METHOD("get_shift_deg"), &SailBoat::get_shift_deg);
+    ClassDB::bind_method(D_METHOD("set_puff_scale_m", "metres"), &SailBoat::set_puff_scale_m);
+    ClassDB::bind_method(D_METHOD("get_puff_scale_m"), &SailBoat::get_puff_scale_m);
+    ClassDB::bind_method(D_METHOD("get_gust_grid", "centre", "size_m", "n"),
+                         &SailBoat::get_gust_grid);
+
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "boat_dir", godot::PROPERTY_HINT_DIR),
                  "set_boat_dir", "get_boat_dir");
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "scene_dir", godot::PROPERTY_HINT_DIR),
@@ -506,6 +564,11 @@ void SailBoat::_bind_methods() {
                  "get_wind_speed_kn");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "wind_direction_deg"), "set_wind_direction_deg",
                  "get_wind_direction_deg");
+    ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "gust_strength_kn"), "set_gust_strength_kn",
+                 "get_gust_strength_kn");
+    ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shift_deg"), "set_shift_deg", "get_shift_deg");
+    ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "puff_scale_m"), "set_puff_scale_m",
+                 "get_puff_scale_m");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tiller", godot::PROPERTY_HINT_RANGE, "-1,1,0.01"),
                  "set_tiller", "get_tiller");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "mainsheet", godot::PROPERTY_HINT_RANGE, "0,1,0.01"),

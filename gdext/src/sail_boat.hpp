@@ -6,11 +6,13 @@
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/variant/basis.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
 #include <sail/boat_sim.hpp>
 #include <sail/controls.hpp>
+#include <sail/gusts.hpp>
 
 namespace sailgd {
 
@@ -41,6 +43,19 @@ public:
     double get_wind_speed_kn() const;
     void set_wind_direction_deg(double from_deg);
     double get_wind_direction_deg() const { return wind_from_deg_; }
+    // Standard deviation of the gust speed perturbation, knots, and of the wind shift, degrees.
+    void set_gust_strength_kn(double knots);
+    double get_gust_strength_kn() const { return gust_params_.sigma_speed_kn; }
+    void set_shift_deg(double degrees);
+    double get_shift_deg() const { return gust_params_.sigma_dir_deg; }
+    void set_puff_scale_m(double metres);
+    double get_puff_scale_m() const { return gust_params_.puff_scale_m; }
+
+    // Ratio of the gusty to the mean 10 m wind speed on an n x n grid of cell centres covering a
+    // square of side size_m around a Godot-frame point, at the sim's time. Row-major in core
+    // order: x east fastest, row 0 the southern edge (the largest Godot z). Empty on bad input.
+    godot::PackedFloat32Array get_gust_grid(const godot::Vector3& centre, double size_m,
+                                            int n) const;
 
     void set_tiller(double v);
     double get_tiller() const { return controls_.tiller; }
@@ -102,6 +117,8 @@ private:
     std::shared_ptr<const sail::Bathymetry> bathymetry_;
     std::unique_ptr<sail::BoatSim> boat_;
     std::shared_ptr<const sail::WindField> wind_;
+    std::shared_ptr<const sail::GustWind> gust_;
+    sail::GustParams gust_params_;
     double wind_speed_mps_ = 0.0;
     double wind_from_deg_ = 0.0;
     sail::Controls controls_;

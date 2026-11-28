@@ -28,7 +28,7 @@ set_target_properties(sailgd PROPERTIES
 # links make the repo's data/. They are links rather than copies so edited data is seen without a
 # rebuild; game/data/.gdignore keeps the editor from importing the CSV, OBJ and PNG files as
 # resources.
-foreach(_sail_data_dir boats sails foils hull scenes)
+foreach(_sail_data_dir boats sails foils hull scenes wind)
     file(CREATE_LINK ../../data/${_sail_data_dir}
          ${PROJECT_SOURCE_DIR}/game/data/${_sail_data_dir} SYMBOLIC)
 endforeach()
