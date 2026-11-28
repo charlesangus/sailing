@@ -21,7 +21,7 @@ const char* gybe_mode_name(GybeMode mode);
 struct GybeRequest {
     // m/s at 10 m, and the entry's course TWA, rad, positive (starboard gybe), a broad reach.
     double tws = 0.0;
-    double twa = 150.0 * std::numbers::pi / 180.0;
+    double twa = 140.0 * std::numbers::pi / 180.0;
     // The sails at the entry. The jib sheets are worked by the auto jib crew from the leeward
     // sheet's setting, the mainsheet as `mode` says; the rest are held. The tiller is ignored.
     Controls trim;

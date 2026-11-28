@@ -30,7 +30,7 @@ sail::harness::GybeResult gybe(sail::harness::GybeMode mode, double rate_deg) {
         sail::FoilSection::load(kDataDir / "foils" / "naca0012.csv"));
     sail::BoatSim boat(kBoatDir, section);
     const sail::harness::PolarBeat point =
-        sail::harness::polar_fixed(kBoatDir / "sim_polar.csv", 16.0 * kKnot, 150.0 * kDeg);
+        sail::harness::polar_fixed(kBoatDir / "sim_polar.csv", 16.0 * kKnot, 140.0 * kDeg);
     sail::harness::GybeRequest request;
     request.tws = 16.0 * kKnot;
     request.twa = point.twa;
@@ -51,7 +51,7 @@ void report(const std::string& name, const sail::harness::GybeMetrics& m) {
 
 }  // namespace
 
-// TWS 16, broad reach to broad reach at TWA 150 with the CLI's default helms. The gybe bands of
+// TWS 16, broad reach to broad reach at TWA 140 with the CLI's default helms. The gybe bands of
 // docs/calibration/tack-targets.md are all assumption, so only the crash's integrity and the
 // ordering of the two modes are checked.
 TEST_CASE("j80_gybe: TWS 16 crash gybe stays finite and a controlled one is gentler" *

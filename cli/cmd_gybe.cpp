@@ -23,8 +23,8 @@ constexpr const char* kUsage =
     "                    [--polar FILE] [--series FILE] [--model orc|dsyhs] [--section FILE]\n"
     "\n"
     "One gybe, starboard to port, in flat water and the ORC log wind profile. The boat settles on a\n"
-    "starboard broad reach under the autopilot at --twa and the trim of the polar file's fixed row\n"
-    "there, linearly interpolated in TWS, with the crew hiking. The jib crew then goes to\n"
+    "starboard broad reach under the autopilot at --twa and the trim of the polar file's fixed rows\n"
+    "there, linear in TWS and in TWA between the rows either side, with the crew hiking. The jib crew then goes to\n"
     "auto_trim with the lazy sheet slack, and after 2 s the helm bears away through dead downwind\n"
     "by a yaw-rate helm at --rate, handing over to the autopilot on the port broad reach at the\n"
     "same TWA. Traveler, backstay and jib car are held.\n"
@@ -40,7 +40,7 @@ constexpr const char* kUsage =
     "  --boat DIR          boat dossier directory, e.g. data/boats/j80\n"
     "  --tws KN            true wind speed at 10 m, knots\n"
     "  --mode NAME         controlled (default) or crash\n"
-    "  --twa DEG           entry course TWA, a fixed row of the polar file, default 150\n"
+    "  --twa DEG           entry course TWA, linear between the polar file's fixed rows, default 140\n"
     "  --rate DEG_S        helm turn rate, default 10 controlled, 14 crash\n"
     "  --sheet-in X        controlled: mainsheet setting to sheet in to, default 1\n"
     "  --sheet-in-time S   controlled: mainsheet in, default 3\n"
@@ -123,7 +123,7 @@ int gybe(const Options& options) {
         throw UsageError("--mode must be controlled or crash");
     }
     const GybeMode mode = mode_name == "crash" ? GybeMode::crash : GybeMode::controlled;
-    const double twa_deg = options.number("--twa", 150.0);
+    const double twa_deg = options.number("--twa", 140.0);
     if (!(twa_deg >= 120.0 && twa_deg <= 170.0)) throw UsageError("--twa must be in [120, 170]");
     const double rate_deg = options.number("--rate", mode == GybeMode::crash ? 14.0 : 10.0);
     if (!(rate_deg >= 3.0 && rate_deg <= 40.0)) throw UsageError("--rate must be in [3, 40] deg/s");

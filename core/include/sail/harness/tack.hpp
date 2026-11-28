@@ -26,7 +26,8 @@ struct PolarBeat {
 // without beat rows.
 PolarBeat polar_beat(const std::filesystem::path& csv, double tws);
 
-// The same for the fixed rows at course TWA `twa` (rad, to 0.01 deg); throws on none.
+// The same for the fixed rows at course TWA `twa` (rad, to 0.01 deg), or linear in TWA between
+// the nearest fixed TWAs either side, the reef from the nearer; throws on none either side.
 PolarBeat polar_fixed(const std::filesystem::path& csv, double tws, double twa);
 
 // A rudder angle at a time from helm over, rad, positive into the tack.

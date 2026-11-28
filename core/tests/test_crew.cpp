@@ -410,6 +410,8 @@ TEST_CASE("manual crew tack: the jib stays backed until the old sheet is release
     boat->step();
     boat->step();
     CHECK_FALSE(boat->sheets().jib().backed);
+    // The reported side follows the clew, which takes a few swing time constants to cross.
+    for (int i = 0; i < 200; ++i) boat->step();
     CHECK(boat->sheets().jib().tack == Tack::Port);
 }
 

@@ -155,14 +155,41 @@ PolarBeat polar_beat(const std::filesystem::path& csv, double tws) {
 }
 
 PolarBeat polar_fixed(const std::filesystem::path& csv, double tws, double twa) {
-    const std::vector<PolarBeat> rows = polar_rows(csv, [twa](const std::vector<std::string>& f) {
-        return f[17] == "fixed" && std::abs(std::stod(f[1]) * kDeg - twa) < 0.01 * kDeg;
-    });
-    if (rows.empty()) {
-        throw std::runtime_error("no fixed rows at TWA " + std::to_string(twa / kDeg) + " deg in '" +
-                                 csv.string() + "'");
+    const std::vector<PolarBeat> fixed = polar_rows(
+        csv, [](const std::vector<std::string>& f) { return f[17] == "fixed"; });
+    const auto at = [&](double a) {
+        std::vector<PolarBeat> rows;
+        for (const PolarBeat& r : fixed) {
+            if (std::abs(r.twa - a) < 0.01 * kDeg) rows.push_back(r);
+        }
+        return rows;
+    };
+    const std::vector<PolarBeat> exact = at(twa);
+    if (!exact.empty()) return interpolate_tws(exact, tws);
+    double below = -1.0;
+    double above = -1.0;
+    for (const PolarBeat& r : fixed) {
+        if (r.twa < twa && r.twa > below) below = r.twa;
+        if (r.twa > twa && (above < 0.0 || r.twa < above)) above = r.twa;
     }
-    return interpolate_tws(rows, tws);
+    if (below < 0.0 || above < 0.0) {
+        throw std::runtime_error("no fixed rows either side of TWA " + std::to_string(twa / kDeg) +
+                                 " deg in '" + csv.string() + "'");
+    }
+    const PolarBeat a = interpolate_tws(at(below), tws);
+    const PolarBeat b = interpolate_tws(at(above), tws);
+    const double u = (twa - a.twa) / (b.twa - a.twa);
+    const auto mix = [u](double x, double y) { return x + u * (y - x); };
+    PolarBeat out = a;
+    out.twa = twa;
+    out.trim.mainsheet = mix(a.trim.mainsheet, b.trim.mainsheet);
+    out.trim.traveler = mix(a.trim.traveler, b.trim.traveler);
+    out.trim.backstay = mix(a.trim.backstay, b.trim.backstay);
+    out.trim.jib_sheet_port = mix(a.trim.jib_sheet_port, b.trim.jib_sheet_port);
+    out.trim.jib_sheet_starboard = out.trim.jib_sheet_port;
+    out.trim.jib_car = mix(a.trim.jib_car, b.trim.jib_car);
+    out.trim.reef = u < 0.5 ? a.trim.reef : b.trim.reef;
+    return out;
 }
 
 TackProfile measured_tack_profile(double time_factor, bool adaptive) {

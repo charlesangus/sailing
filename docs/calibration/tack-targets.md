@@ -197,7 +197,7 @@ Entered on a broad reach to run (TWA about 140 to 150 deg, sim polar speed). No 
 
 ## Gybe sim results (`sailsim gybe`)
 
-`sailsim gybe --boat data/boats/j80 --tws N --mode controlled|crash` (harness in `core/src/harness/gybe.cpp`, slow test `core/tests/test_j80_gybe.cpp`). The boat settles on a starboard broad reach at course TWA 150 at the trim of the `sim_polar.csv` fixed row there, interpolated in TWS. The jib crew goes to auto_trim with the lazy sheet slack. After 2 s a PI yaw-rate helm bears away through dead downwind and hands over to the autopilot on the port broad reach at TWA 150. Backstay and jib car are held. Flat water, ORC log wind profile, 40 s from helm over.
+`sailsim gybe --boat data/boats/j80 --tws N --mode controlled|crash` (harness in `core/src/harness/gybe.cpp`, slow test `core/tests/test_j80_gybe.cpp`). The boat settles on a starboard broad reach at course TWA 140 at a trim linear in TWS and in TWA between the `sim_polar.csv` fixed rows either side (135 and 150). The jib crew goes to auto_trim with the lazy sheet slack. After 2 s a PI yaw-rate helm bears away through dead downwind and hands over to the autopilot on the port broad reach at TWA 140. Backstay and jib car are held. Flat water, ORC log wind profile, 40 s from helm over.
 
 - **Controlled** (helm 10 deg/s): from helm over the crew sheets the main to 1 (two-blocked) and centres the traveler, both over 3 s, so the main is in before the stern passes the wind (3.4 to 3.8 s). Once the boom has passed the centreline the crew takes both back to the entry settings over 3 s. The helm hands over as the heading nears the new course.
 - **Crash** (helm 14 deg/s): the mainsheet and traveler stay at the entry trim. The helm keeps turning by the lee until the boom comes across by itself (or 80 deg by the lee), then hands over.
@@ -207,31 +207,34 @@ Entered on a broad reach to run (TWA about 140 to 150 deg, sim polar speed). No 
 
 | Metric | TWS 6 ctl | TWS 6 crash | TWS 10 ctl | TWS 10 crash | TWS 16 ctl | TWS 16 crash | Target (6 / 10 / 16) |
 |---|---|---|---|---|---|---|---|
-| Duration, settled (s) | 7.30 | 31.5 | 7.05 | 25.6 | 6.55 | 22.3 | 6-10 / 5-8 / 4-7 |
-| Stern through the wind (s) | 3.76 | 2.86 | 3.48 | 2.60 | 3.36 | 2.45 | |
-| Heading change, settled (deg) | 60.7 | 61.9 | 60.6 | 60.8 | 60.4 | 60.4 | 70-100 |
-| Heading overshoot (deg) | 2.6 | 55.4 | 2.1 | 54.2 | 1.3 | 43.1 | |
-| Mean turn rate (deg/s) | 8.3 | 12.6 | 8.6 | 13.2 | 9.2 | 13.6 | 8-14 / 10-18 / 12-22 |
-| Minimum speed (% entry) | 88.0 | 68.1 | 88.0 | 75.5 | 86.5 | 79.5 | 80-92 / 82-94 / 80-92 |
-| Maximum speed (% entry) | 99.9 | 99.9 | 99.9 | 99.9 | 100.1 | 100.0 | |
-| Time to 95% entry speed (s) | 21.4 | none in 40 s | 12.8 | 24.4 | 7.9 | 10.9 | 6-14 / 5-12 / 5-12 |
-| Distance lost downwind (BL) | 0.29 | 1.53 | 0.20 | 1.26 | 0.00 | 0.55 | 0.2-0.8 |
-| Boom rate through centreline (deg/s) | 0 | 51 | 0 | 66 | 0 | 94 | 20-60 / 30-90 / 40-120 |
-| Peak boom rate (deg/s) | 34 | 63 | 56 | 89 | 74 | 128 | |
-| Boom time across (s) | 1.27 | 5.18 | 0.99 | 3.66 | 1.05 | 2.48 | |
-| Boom at centreline, by the lee (deg) | 5.0 | 85.8 | 5.0 | 78.8 | 6.9 | 68.7 | |
-| Peak boom hull moment (kN m) | 16.8 | 20.6 | 28.1 | 23.3 | 37.0 | 42.7 | |
-| Heel excursion (deg) | 2.1 | 5.7 | 3.8 | 8.7 | 7.8 | 15.0 | 2-4 / 3-7 / 5-12 |
-| Peak roll rate (deg/s) | 1.6 | 3.2 | 2.8 | 5.9 | 6.7 | 9.1 | |
+| Duration, settled (s) | 9.30 | 30.4 | 9.00 | 25.9 | 8.70 | 23.9 | 6-10 / 5-8 / 4-7 |
+| Stern through the wind (s) | 4.75 | 3.55 | 4.47 | 3.28 | 4.42 | 3.20 | |
+| Heading change, settled (deg) | 80.8 | 82.3 | 80.6 | 81.0 | 81.1 | 81.1 | 70-100 |
+| Heading overshoot (deg) | 2.6 | 45.4 | 2.1 | 45.0 | 1.1 | 36.0 | |
+| Mean turn rate (deg/s) | 8.7 | 13.1 | 9.0 | 13.5 | 9.3 | 13.6 | 8-14 / 10-18 / 12-22 |
+| Minimum speed (% entry) | 84.4 | 69.1 | 82.8 | 71.9 | 84.9 | 78.8 | 80-92 / 82-94 / 80-92 |
+| Maximum speed (% entry) | 99.9 | 99.9 | 99.9 | 99.9 | 100.0 | 100.0 | |
+| Time to 95% entry speed (s) | 30.8 | none in 40 s | 18.8 | 34.6 | 9.1 | 11.2 | 6-14 / 5-12 / 5-12 |
+| Distance lost downwind (BL) | 0.29 | 1.16 | 0.22 | 1.18 | -0.24 | 0.07 | 0.2-0.8 |
+| Boom rate through centreline (deg/s) | 0 | 51 | 0 | 84 | 0 | 97 | 20-60 / 30-90 / 40-120 |
+| Peak boom rate (deg/s) | 38 | 63 | 58 | 104 | 65 | 128 | |
+| Boom time across (s) | 2.25 | 5.11 | 1.91 | 3.62 | 1.91 | 2.47 | |
+| Boom leaves its old side, by the lee (deg) | | 53.7 | | 58.2 | | 51.5 | |
+| Boom at centreline, by the lee (deg) | 4.9 | 85.7 | 4.3 | 85.2 | 4.9 | 71.7 | |
+| Peak boom hull moment (kN m) | 18.8 | 21.4 | 29.0 | 29.6 | 32.3 | 48.9 | |
+| Heel excursion (deg) | 2.4 | 6.1 | 5.2 | 10.2 | 8.8 | 15.9 | 2-4 / 3-7 / 5-12 |
+| Peak roll rate (deg/s) | 1.6 | 3.4 | 4.6 | 6.3 | 9.3 | 8.3 | |
+
+The boom's leaving its old side is read from the `--series` output: the first 0.05 s sample with the swing 0.5 deg off its entry value. At TWA 140 the entry mainsheet holds the boom short of the 80 deg stop at TWS 6 and 16 (70 and 68 deg), but not at TWS 10 (79.7 deg).
 
 **What the gybe runs show.**
 
 - **Ordering.** The controlled gybe beats the crash at every TWS on heel excursion, peak boom rate, overshoot, speed loss and distance lost. The slow test checks this at TWS 16, together with a finite, bounded crash.
-- **Heading change** is about 60 deg against the assumed 70 to 100 because the entry is TWA 150, and the turn is twice the 30 deg offset from dead downwind. The band assumed a 140 to 145 deg entry. `--twa 135` is the polar's nearest fixed row for that case.
-- **Controlled boom rate through the centreline is 0.** Two-blocked with the car centred, the boom sits on the centreline as the wind crosses, so it never swings through it. The boom's speed comes from the ease on the new side: the sheet's angle per unit of sheet grows as it is eased, so the boom runs out to the shroud stop at 34 to 74 deg/s. With `--sheet-in 0.95` the boom keeps some free arc and crosses at 32 deg/s, but only at 23 deg by the lee, and at TWS 16 the heel excursion grows to 13 deg.
-- **The crash comes far by the lee:** 69 deg at TWS 16, 79 to 86 at 6 and 10. A main eased to the 80 deg stop keeps the wind on its old face until the wind is nearly forward of the boom, as in `test_sheets.cpp`. The rig model has no twist-driven early flip of the upper sail, and no leech or roll effect that would bring the boom across sooner, so a real crash gybe probably happens well before this. The crash's long settled duration (22 to 32 s) is then the autopilot recovering from a 43 to 55 deg overshoot.
-- **Crash heel** peaks before the boom crosses. Sailing by the lee with the main out rolls the boat to windward, from -5 to about +9 deg at TWS 16. The boom's arrival adds a 9 deg/s roll rate.
-- **Sheet-model artefact found:** the main's side, and the traveler car with it, flip with the apparent wind at the main and not with the boom. With the car off centre (the polar's 0.86 to leeward at TWS 16), the windward bound of the sheet's reach jumps with the flip, and the boom is moved inside it at once: 80 to 64.5 deg at TWS 16, with no hull reaction. The controlled mode centres the traveler, so it avoids this. The crash keeps it, and this moves its boom centreline crossing from 77 to 69 deg by the lee. The fix would belong in `SheetController` (take the main's side from the boom, or carry the car across with it), and has not been made here.
+- **Heading change** is about 81 deg, inside the assumed 70 to 100. The entry is TWA 140, and the turn is twice the 40 deg offset from dead downwind.
+- **Controlled boom rate through the centreline is 0.** Two-blocked with the car centred, the boom sits on the centreline as the wind crosses, so it never swings through it. The main changes side there once the wind presses the boom toward the new side, 4 to 5 deg by the lee. The boom's speed comes from the ease on the new side: the sheet's angle per unit of sheet grows as it is eased, so the boom runs out at 38 to 65 deg/s. With `--sheet-in 0.95` at TWS 16 the boom keeps some free arc and crosses at 29 deg/s, but only at 23 deg by the lee, and the heel excursion grows to 13 deg.
+- **The crash comes far by the lee.** The boom leaves its old side at 51 to 58 deg by the lee and crosses the centreline at 72 deg at TWS 16 and 85 to 86 deg at 6 and 10. A main eased to the stop keeps the wind on its old face until the wind is nearly forward of the boom, as in `test_sheets.cpp`. The rig model has no twist-driven early flip of the upper sail, and no leech or roll effect that would bring the boom across sooner, so a real crash gybe probably happens well before this. The crash's long settled duration (24 to 30 s) is then the autopilot recovering from a 36 to 45 deg overshoot.
+- **Crash heel** peaks before the boom crosses. Sailing by the lee with the main out rolls the boat to windward, from -5.6 to about +10.5 deg at TWS 16. The boom's arrival adds an 8 deg/s roll rate.
+- **Main side and traveler car (fixed).** The main's side used to flip with the apparent wind at the main, and the traveler car flipped with it. With the car off centre, the sheet's reach jumped and the boom was moved inside it at once, with no hull reaction: 80 to 64.5 deg at TWS 16 from TWA 150. Now `SheetController` takes the main's side from the boom. The side changes once the boom is on or across the centreline and the wind on its face presses it further across. The car is a body on its track that moves toward the traveler setting, still relative to the main's side, at `traveler_speed` (0.5 m/s, `sheets.json`). The boom's swing is continuous, and a crash's boom now crosses later by the lee: 82 deg at TWS 16 from TWA 150, not 69. The jib's reported side follows its clew in the same way. The sheet in use still changes with the wind, so the clew is blown across onto the new sheet.
 
 ## Turning circle at 7 kn, full helm (M4 follow-up)
 

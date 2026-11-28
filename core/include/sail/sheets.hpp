@@ -78,6 +78,9 @@ struct SheetParams {
     Vec3 traveler_centre = Vec3::Zero();
     // m, the car's travel across the boat, centred on traveler_centre.
     double traveler_span = 0.0;
+    // m/s, the most the car moves along its track toward the traveler setting in a second; 0 puts
+    // it there at once.
+    double traveler_speed = 0.0;
 
     // Jib sheet from the clew (sheet_point) through the car block on the jib track. The track is
     // given on the port side and mirrored for starboard.
@@ -139,9 +142,11 @@ private:
 struct SheetedSailState {
     // At the sail's centre of effort.
     ApparentWind wind;
-    // The tack the sail is set for. It lies to leeward: to port on starboard tack.
+    // The side the sail lies on, named as the tack it is set for: Starboard with it to port. See
+    // SheetController for how it changes sides.
     Tack tack = Tack::Starboard;
-    // Hull frame, the sheet's lead: the traveler car or the jib car block on the leeward side.
+    // Hull frame, the lead of the sheet that acts: the traveler car where it is on its track, or
+    // the jib car block on the side of the jib sheet in use.
     Vec3 lead = Vec3::Zero();
     // m, the sheet's length from its control.
     double sheet_length = 0.0;
@@ -215,14 +220,23 @@ struct BoomState {
 // acceleration relative to the hull; on the sheet in a steady breeze that is zero and the angle
 // is the kinematic one above. The SailSet still applies the sail force at its centreline centre
 // of effort, so the boom's angle does not move the sail force's line of action on the hull.
-// The main's lead and side still follow the wind: at a gybe the traveler car crosses with it.
+// The main's side follows the boom, not the wind: it changes once the boom is across the
+// centreline with the wind on the face that presses it further across, so a main sheeted to
+// windward of the centreline keeps its side. The traveler setting is relative to that side and
+// the car is a body on its track, moving toward the setting at no more than traveler_speed, so
+// its position, and the sheet's reach with it, never jumps when the side changes. A bound the
+// moving car carries into the boom takes the boom with it at the bound's rate; one that a
+// mainsheet change moves stops it dead, as the stops do.
 //
 // Jib (jib_swing_time > 0): its chord angle follows the angle above with that time constant, so
-// a tack or gybe takes the clew across in a few time constants rather than at once.
+// a tack or gybe takes the clew across in a few time constants rather than at once. The sheet in
+// use changes with the wind as above, but the reported side (SheetedSailState::tack) follows the
+// clew, changing as its chord angle crosses the centreline.
 //
 // Time: each update steps the reef, the boom and the jib by the time elapsed since the previous
 // one. The first, a repeated time or a time that runs backwards steps nothing: the boom and the
-// jib are put at the angles above at rest, and the boom adds no moment.
+// jib are put at the angles above at rest, with the sides and the car following the wind and the
+// setting at once, and the boom adds no moment.
 class SheetController final : public ForceModule {
 public:
     // `sails` must outlive this and have the two sails `params` names. Throws
@@ -237,8 +251,9 @@ public:
     void set_controls(const Controls& controls);
     const Controls& controls() const { return controls_; }
 
-    // Puts the reef at `reefed` (0 or 1) holding there, forgets the previous update's time and
-    // each sail's side, which the next update takes from the wind.
+    // Puts the reef at `reefed` (0 or 1) holding there, forgets the previous update's time,
+    // each sail's side and the traveler car's position, which the next update takes from the
+    // wind and the setting.
     void reset(double reefed = 0.0);
 
     void set_wind(std::shared_ptr<const WindField> wind);
@@ -274,18 +289,22 @@ private:
         double luff_perpendicular = 0.0;
         // rad, the chord angle the sail was last set at.
         double angle = 0.0;
+        // The side whose sheet acts, and the side the sail lies on.
         std::optional<Tack> tack;
+        std::optional<Tack> side;
         SheetedSailState state;
     };
 
     Sail make_sail(const SheetedSailParams& p, const Vec3& reference_lead) const;
-    // The sheet on the sail's side applies; `port_lead` is the lead with the sail to port.
+    // The sheet on the sail's side applies; `port_lead` is the lead with the sail to port, for
+    // the main the traveler's centre, the car's offset added to it.
     void trim(Sail& sail, const SheetedSailParams& p, const State& state, double t,
               double port_sheet, double starboard_sheet, const Vec3& port_lead, double flat,
               bool can_back, double dt);
-    // Swings the boom by dt within [lo, hi] and returns the new swing.
+    // Swings the boom by dt within [lo, hi], each bound moving at its rate, and returns the new
+    // swing.
     double step_boom(const State& state, const ApparentWind& wind, double dt, double lo,
-                     double hi);
+                     double hi, double lo_rate, double hi_rate);
     // About the mast, the main's quasi-steady section force at `ce` (relative to the tack, swung)
     // in body-frame air velocity `air`, the sail at `swing`.
     double section_moment(const Vec3& air, const Vec3& ce, double swing) const;
@@ -301,6 +320,8 @@ private:
     double last_time_ = 0.0;
     bool jib_backing_ = false;
     BoomState boom_;
+    // m, the traveler car's body y on its track.
+    std::optional<double> car_;
     // rad/s, the boom's rate about the mast in inertial terms.
     double boom_omega_ = 0.0;
 };
