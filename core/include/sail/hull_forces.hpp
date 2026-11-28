@@ -87,6 +87,10 @@ struct HullForceResult {
     double munk_correction = 0.0;
     // Body-frame heel-induced yaw moment, N*m.
     double heel_yaw = 0.0;
+    // N, the surge partners of the two yaw moments above: the heel-yaw one at the CLR along the
+    // horizontal heading, the Munk one at the reference point along body x.
+    double heel_yaw_surge = 0.0;
+    double munk_surge = 0.0;
     // Everything above, body frame, about the CG.
     Wrench wrench;
 };
