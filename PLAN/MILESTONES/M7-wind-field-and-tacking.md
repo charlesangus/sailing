@@ -31,13 +31,13 @@ and tack and gybe harnesses checked against documented targets.
 
 - [ ] M7.P1.T1 — Wind gradient and spanwise sail strips
   - files: core/include/sail/wind.hpp, core/src/wind.cpp, core/src/sails.cpp, core/tests/test_wind.cpp, core/tests/test_sails.cpp
-  - approach: Add a log-law gradient (reference TWS at 10 m, sea roughness z0 configurable) to the `WindField` interface. Split each sail into 3 spanwise strips; compute apparent wind per strip at its height (twist emerges from gradient + boat motion), and sum strip forces. Keep M5 - Sails and Polar Calibration's calibration: re-run `sailsim polar` at TWS 10 and adjust only `calibration.json` multipliers if the polar moves more than 2%.
-  - verify: doctest: AWS increases with height per the log law; strip AWA differs top to bottom at TWA 90°; `compare_polar.py` still passes at TWS 6/10/16.
+  - approach: The log-law gradient already exists (`LogProfileWind`, z0 0.005, TWS at 10 m, M5) and is the game's wind; keep it as the base field. Split each sail into 3 spanwise strips; compute apparent wind per strip at its height (twist emerges from gradient + boat motion), and sum strip forces. Keep M5 - Sails and Polar Calibration's calibration: re-run `sailsim polar` at TWS 10 and adjust only `calibration.json` multipliers if the polar moves more than 2%.
+  - verify: doctest: strip AWS increases with height per the log law; strip AWA differs top to bottom at TWA 90°; `compare_polar.py` still passes at TWS 6/10/16.
   - size: M
 - [ ] M7.P1.T2 — Advected gust and shift field
   - files: core/include/sail/gusts.hpp, core/src/gusts.cpp, core/tests/test_gusts.cpp
   - approach: A `WindField` decorator adding speed and direction perturbations from 2D simplex noise (puff scale ~100–300 m, evolving in time) advected with the mean wind, with a deterministic seed; parameters gust strength (σ of speed, kn) and shift amplitude (σ of direction, °). Exposes a sampling call for the renderer (gust intensity on a grid around the boat).
-  - verify: doctest: over a long sample, mean TWS equals the setting within 2% and σ matches gust strength within 10%; gust strength 0 equals the undecorated field exactly; the pattern translates at the mean wind speed.
+  - verify: doctest: over a long sample, mean TWS equals the setting within 2% and σ matches gust strength within 10%; gust strength 0 equals the undecorated field exactly; the pattern translates at the mean wind speed. Probe (M6 UAT follow-up): with the heel-dependent hull yaw term (`heel_yaw` in data/boats/j80/hull_forces.json, Mz ∝ sin heel) a cleated 10→14 kn step on the beat heels to 39° and pins the rudder; with the field's realistic gust rise times at the "puffy offshore" preset, check the boat stays steerable with the tiller alone or with a modest ease; if not, cap the heel dependence (e.g. sin 2φ/2 or tanh) and re-check helm (~3° weather at TWA 42 / 10 kn) and the polar gate.
   - size: M
 - [ ] M7.P1.T3 — Wind presets and live sliders
   - files: data/wind/presets.json, gdext/src/sail_boat.cpp, game/scripts/settings_panel.gd, game/scenes/settings_panel.tscn
@@ -51,6 +51,12 @@ and tack and gybe harnesses checked against documented targets.
   - size: M
 
 ## Phase 7.2: Unsteady sails and crew
+
+- [ ] M7.P2.T0 — Heel-frame added mass
+  - files: core/include/sail/added_mass.hpp (or wherever `strip_added_mass` lives), core/src/*added_mass*.cpp, core/src/rigid_body.cpp, core/tests/test_added_mass.cpp
+  - approach: `strip_added_mass` gives a constant body-frame diagonal, so the large heave added mass tilts with the hull: at 30° heel sideways effective mass is ~47% high (3361 vs 2288 kg) and leeway adds a spurious ~1.6 kN·m pitch moment. Implement the fix sketched in the `strip_added_mass` header comment: define added mass in the heel-free frame from a heel table built from the mesh at load, carry momentum across updates, and add the ½νᵀ(∂M/∂q)ν force. Tack-timing targets (M7.P3) depend on these transients.
+  - verify: doctest: at 30° heel the sideways effective mass matches the upright value within 5%; no spurious pitch moment from leeway; energy is conserved in a free roll decay (existing integrator tests pass); polar regression (`ctest -L slow`) still passes.
+  - size: L
 
 - [ ] M7.P2.T1 — Sail force lag and luffing flutter
   - files: core/src/sails.cpp, core/include/sail/sails.hpp, core/tests/test_sails.cpp
@@ -78,7 +84,7 @@ and tack and gybe harnesses checked against documented targets.
 - [ ] M7.P3.T3 — Gybe harness
   - files: cli/cmd_gybe.cpp, core/tests/test_j80_gybe.cpp
   - approach: `sailsim gybe --tws 16 --mode controlled|crash` runs a broad-reach to broad-reach gybe; reports boom peak angular rate, heel excursion, heading overshoot. ctest asserts no NaN/blowup in a crash gybe at 16 kn and that a controlled gybe completes with heel excursion below the crash case.
-  - verify: `ctest -L slow -R gybe` passes.
+  - verify: `ctest -L slow -R gybe` passes. Also (M4 follow-up): `sailsim turn --speed 7 --tiller 1` never settles — a roll–yaw limit cycle with heel swinging to ~33°. With sails and the gybe/tack manoeuvres in place, diagnose whether it is physical (broach-like) or a model artefact (no rudder stall/ventilation, roll damping at speed, quasi-steady foils) and record the finding in docs/calibration/tack-targets.md; fix it if it is an artefact.
   - size: M
 
 **Verification gate:** `ctest --preset dev` and `ctest --preset release -L slow` pass (polar, tack, gybe); `tools/run_godot_tests.sh` passes; `sailsim tack` metrics sit within `docs/calibration/tack-targets.md` at TWS 6/10/16; user UAT: tack and gybe in auto and manual crew modes in the puffy preset, puffs readable on the water.
