@@ -75,6 +75,12 @@ std::string range_error(const SheetParams& p) {
     if (!(p.reef_transition_time > 0.0) || !std::isfinite(p.reef_transition_time)) {
         return "reef transition_time must be positive";
     }
+    if (!(p.main_swing_inertia >= 0.0) || !std::isfinite(p.main_swing_inertia)) {
+        return "main_swing_inertia must be non-negative";
+    }
+    if (!(p.jib_swing_time >= 0.0) || !std::isfinite(p.jib_swing_time)) {
+        return "jib_swing_time must be non-negative";
+    }
     return {};
 }
 
@@ -110,6 +116,10 @@ Vec3 SheetGeometry::sheet_point(double swing) const {
     return tack_ + rotate(sheet_point_ - tack_, axis_, swing);
 }
 
+Vec3 SheetGeometry::rotated(const Vec3& point, double swing) const {
+    return tack_ + rotate(point - tack_, axis_, swing);
+}
+
 double SheetGeometry::chord_angle(double swing) const {
     const Vec3 chord = clew(swing) - tack_;
     return std::atan2(chord.y(), -chord.x());
@@ -129,6 +139,10 @@ double SheetGeometry::swing_for_chord_angle(double angle) const {
         }
     }
     return 0.5 * (lo + hi);
+}
+
+double SheetGeometry::signed_swing_for_chord_angle(double angle) const {
+    return angle < 0.0 ? -swing_for_chord_angle(-angle) : swing_for_chord_angle(angle);
 }
 
 double SheetGeometry::sheet_length(double swing, const Vec3& lead) const {
@@ -227,6 +241,17 @@ SheetParams load_sheet_params(const std::filesystem::path& boat_dir) {
     p.jib_flat_with_car_aft = fraction(sheets_doc.root().at("jib"), "flat_with_car_aft");
     p.reef_transition_time = sheets_doc.root().at("reef").at("transition_time").positive_value();
 
+    const Node main_trim = sheets_doc.root().at("main");
+    const Vec3 luff = (p.main.head - p.main.tack).normalized();
+    const Vec3 foot = p.main.clew - p.main.tack;
+    const double lp = (foot - foot.dot(luff) * luff).norm();
+    const double boom_length = main_trim.at("boom_length").positive_value();
+    p.main_swing_inertia =
+        main_trim.at("boom_mass").positive_value() * boom_length * boom_length / 3.0 +
+        main_trim.at("sail_mass").positive_value() * lp * lp / 6.0 +
+        main_trim.at("air_added_inertia").positive_value();
+    p.jib_swing_time = sheets_doc.root().at("jib").at("swing_time_constant").positive_value();
+
     try {
         SheetGeometry(p.main.tack, p.main.head, p.main.clew, p.main.sheet_point);
         SheetGeometry(p.jib.tack, p.jib.head, p.jib.clew, p.jib.sheet_point);
@@ -260,6 +285,9 @@ SheetController::Sail SheetController::make_sail(const SheetedSailParams& p,
                                     " sheet does not lengthen as the sail eases");
     }
     s.luff_aoa = sails_.params().sails[s.index].coefficients->params().luff_aoa;
+    const Vec3 luff = (p.head - p.tack).normalized();
+    const Vec3 foot = p.clew - p.tack;
+    s.luff_perpendicular = (foot - foot.dot(luff) * luff).norm();
     return s;
 }
 
@@ -279,12 +307,18 @@ void SheetController::reset(double reefed) {
     last_time_ = 0.0;
     main_.tack.reset();
     jib_.tack.reset();
+    boom_ = BoomState{};
+    boom_omega_ = 0.0;
 }
 
-void SheetController::accumulate(const State& state, double t, Wrench&) { update(state, t); }
+void SheetController::accumulate(const State& state, double t, Wrench& wrench) {
+    update(state, t);
+    wrench.moment += boom_.hull_moment * main_.geometry.axis();
+}
 
 void SheetController::update(const State& state, double t) {
-    if (has_time_ && t > last_time_) reef_.step(t - last_time_);
+    const double dt = has_time_ && t > last_time_ ? t - last_time_ : 0.0;
+    reef_.step(dt);
     has_time_ = true;
     last_time_ = t;
 
@@ -295,16 +329,16 @@ void SheetController::update(const State& state, double t) {
 
     const Vec3 car(0.0, 0.5 * controls_.traveler * params_.traveler_span, 0.0);
     trim(main_, params_.main, state, t, controls_.mainsheet, controls_.mainsheet,
-         params_.traveler_centre + car, main_flat, false);
+         params_.traveler_centre + car, main_flat, false, dt);
     const Vec3 jib_lead = params_.jib_track_forward +
                           controls_.jib_car * (params_.jib_track_aft - params_.jib_track_forward);
     trim(jib_, params_.jib, state, t, controls_.jib_sheet_port, controls_.jib_sheet_starboard,
-         jib_lead, jib_flat, jib_backing_);
+         jib_lead, jib_flat, jib_backing_, dt);
 }
 
 void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& state, double t,
                            double port_sheet, double starboard_sheet, const Vec3& port_lead,
-                           double flat, bool can_back) {
+                           double flat, bool can_back, double dt) {
     const SailState& placed = sails_.last_result().sails[sail.index];
     const ApparentWind wind = apparent_wind(
         state, placed.centre_of_effort - sails_.params().reference_point, *wind_, t);
@@ -339,8 +373,27 @@ void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& 
     const double limit = limit_for(length);
     const double sheet_angle = sail.geometry.chord_angle(limit);
     const double free_angle = std::abs(awa);
-    const double angle =
-        held ? sail.geometry.chord_angle(backed_swing(length)) : std::min(free_angle, sheet_angle);
+    const double target =
+        side * (held ? sail.geometry.chord_angle(backed_swing(length))
+                     : std::min(free_angle, sheet_angle));
+    const bool is_main = &sail == &main_;
+    if (is_main) {
+        if (dt > 0.0 && params_.main_swing_inertia > 0.0) {
+            const double inner = std::max(backed_swing(length), -sail.stop_swing);
+            const double lo = side > 0.0 ? inner : -limit;
+            const double hi = side > 0.0 ? limit : -inner;
+            sail.angle = sail.geometry.chord_angle(step_boom(state, wind, dt, lo, hi));
+        } else {
+            sail.angle = target;
+            boom_ = BoomState{};
+            boom_.swing = sail.geometry.signed_swing_for_chord_angle(target);
+            boom_omega_ = state.angular_velocity.dot(sail.geometry.axis());
+        }
+    } else if (dt > 0.0 && params_.jib_swing_time > 0.0) {
+        sail.angle = target + (sail.angle - target) * std::exp(-dt / params_.jib_swing_time);
+    } else {
+        sail.angle = target;
+    }
 
     const double area_fraction = 1.0 - reef_.depth() * (1.0 - p.reefed_area_fraction);
 
@@ -351,7 +404,7 @@ void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& 
     st.sheet_length = length;
     st.free_angle = held ? awa : side * free_angle;
     st.sheet_angle = side * sheet_angle;
-    st.angle = side * angle;
+    st.angle = sail.angle;
     st.aoa = awa - st.angle;
     st.luffing = std::abs(st.aoa) < sail.luff_aoa;
     st.backed = held;
@@ -359,6 +412,72 @@ void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& 
     st.trim.reef = std::sqrt(std::clamp(area_fraction, 0.0, 1.0));
     st.trim.angle_of_attack = st.aoa;
     sails_.set_trim(sail.index, st.trim);
+}
+
+double SheetController::step_boom(const State& state, const ApparentWind& wind, double dt,
+                                  double lo, double hi) {
+    const SheetGeometry& g = main_.geometry;
+    const Vec3& axis = g.axis();
+    const SailState& sail = sails_.last_result().sails[main_.index];
+    const double inertia = params_.main_swing_inertia;
+    const double hull_rate = state.angular_velocity.dot(axis);
+
+    // The forces were found at the swing the previous update set, which is boom_.swing.
+    double moment = 0.0;
+    for (const SailStrip& strip : sail.strips) {
+        moment += axis.dot((g.rotated(strip.centre_of_effort, boom_.swing) - g.tack())
+                               .cross(strip.force));
+    }
+    const double rate = boom_omega_ - hull_rate;
+    const Vec3 ce = g.rotated(sail.centre_of_effort, boom_.swing) - g.tack();
+    const Vec3 radial = ce - axis.dot(ce) * axis;
+    const double r_ce = radial.norm();
+    if (r_ce > 1e-6 && rate != 0.0) {
+        const double lp = main_.luff_perpendicular * sails_.trim(main_.index).reef;
+        const Vec3 motion = rate * (lp * lp / (6.0 * r_ce)) * axis.cross(radial / r_ce);
+        moment += section_moment(wind.body - motion, ce, boom_.swing) -
+                  section_moment(wind.body, ce, boom_.swing);
+    }
+
+    boom_omega_ += moment / inertia * dt;
+    double new_rate = boom_omega_ - hull_rate;
+    double swing = boom_.swing + new_rate * dt;
+    bool at_limit = false;
+    if (swing <= lo) {
+        swing = lo;
+        new_rate = std::max(new_rate, 0.0);
+        at_limit = true;
+    }
+    if (swing >= hi) {
+        swing = hi;
+        new_rate = std::min(new_rate, 0.0);
+        at_limit = true;
+    }
+    boom_omega_ = new_rate + hull_rate;
+    boom_.hull_moment = -inertia * (new_rate - boom_.rate) / dt;
+    boom_.aero_moment = moment;
+    boom_.rate = new_rate;
+    boom_.swing = swing;
+    boom_.at_limit = at_limit;
+    return swing;
+}
+
+double SheetController::section_moment(const Vec3& air, const Vec3& ce, double swing) const {
+    const double speed = std::hypot(air.x(), air.y());
+    if (!(speed > 1e-6)) return 0.0;
+    const SailSpec& spec = sails_.params().sails[main_.index];
+    const SailTrim& trim = sails_.trim(main_.index);
+    const double awa = std::atan2(air.y(), -air.x());
+    const double aoa = std::remainder(awa - main_.geometry.chord_angle(swing), 2.0 * kPi);
+    const SailSection sec = spec.coefficients->section(awa, aoa, spec.high_coefficients);
+    const double cl = trim.flat * spec.lift_scale * sec.cl;
+    const double cd = spec.parasitic_drag_scale * sec.cd;
+    const double wx = air.x() / speed;
+    const double wy = air.y() / speed;
+    const double area = sails_.last_result().sails[main_.index].area;
+    const double load = 0.5 * sails_.params().air_density * speed * speed * area;
+    const Vec3 force = load * (cl * Vec3(wy, -wx, 0.0) + cd * Vec3(wx, wy, 0.0));
+    return main_.geometry.axis().dot(ce.cross(force));
 }
 
 }  // namespace sail

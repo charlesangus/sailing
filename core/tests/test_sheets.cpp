@@ -7,7 +7,10 @@
 #include <utility>
 #include <vector>
 
+#include "sail/boat_sim.hpp"
 #include "sail/controls.hpp"
+#include "sail/foil.hpp"
+#include "sail/harness/autopilot.hpp"
 #include "sail/mass_model.hpp"
 #include "sail/sails.hpp"
 #include "sail/sheets.hpp"
@@ -317,4 +320,168 @@ TEST_CASE("J/80 sheet mapping at TWA 50, TWS 10 kn" * doctest::description("repo
                          << rig.jib_state().aoa / kDeg << " cl " << rig.jib_state().cl);
         CHECK(std::isfinite(rig.main_state().cl));
     }
+}
+
+namespace {
+
+// The boom and jib after `seconds` of stepped time at a fixed hull state, from the kinematic
+// placement the first update makes.
+struct Swung {
+    double kinematic_main = 0.0;
+    double kinematic_jib = 0.0;
+    double main = 0.0;
+    double jib = 0.0;
+    double max_rate = 0.0;
+};
+
+Swung swing_to_steady(double twa_deg, const Controls& c, double seconds) {
+    Rig rig(twa_deg);
+    rig.evaluate(c);
+    Swung out;
+    out.kinematic_main = rig.sheets.main().angle;
+    out.kinematic_jib = rig.sheets.jib().angle;
+    rig.sheets.reset(0.0);
+    rig.sails.reset();
+    const double dt = sail::Simulation::kFixedDt;
+    const int steps = static_cast<int>(std::lround(seconds / dt));
+    for (int k = 0; k <= steps; ++k) {
+        Wrench w;
+        rig.sheets.accumulate(rig.state, k * dt, w);
+        rig.sails.accumulate(rig.state, k * dt, w);
+        out.max_rate = std::max(out.max_rate, std::abs(rig.sheets.boom().rate));
+    }
+    out.main = rig.sheets.main().angle;
+    out.jib = rig.sheets.jib().angle;
+    return out;
+}
+
+struct GybeRun {
+    bool finite = true;
+    // s, from the boom leaving its old side's limit to reaching the new side's; -1 if it did not.
+    double cross_time = -1.0;
+    // rad/s and N m, largest |BoomState::rate| and |BoomState::hull_moment|.
+    double peak_rate = 0.0;
+    double peak_hull_moment = 0.0;
+    // rad/s, largest |roll rate|, and rad, largest |heel| change from the heel at the turn.
+    double peak_roll_rate = 0.0;
+    double heel_excursion = 0.0;
+    double start_swing = 0.0;
+    double end_swing = 0.0;
+};
+
+// Starboard broad reach at TWA 160, TWS 16 kn, then the autopilot through dead downwind onto
+// `target_deg` with the mainsheet at `sheet`, no one touching it, and no crew on the jib, which
+// crosses with the wind.
+GybeRun gybe(double sheet, double target_deg) {
+    static const auto section = std::make_shared<const sail::FoilSection>(
+        sail::FoilSection::load(kDataDir / "foils" / "naca0012.csv"));
+    const auto boat = sail::BoatSim::load(kBoatDir, section);
+    const auto field = std::make_shared<const sail::UniformWind>(16.0 * kKnot, 90.0 + 160.0);
+    boat->set_wind(field);
+    Controls c;
+    c.mainsheet = sheet;
+    c.jib_sheet_port = 0.3;
+    c.jib_sheet_starboard = 0.3;
+    boat->set_controls(c);
+    State initial = boat->equilibrium().pose;
+    initial.linear_velocity = Vec3(3.0, 0.0, 0.0);
+    boat->appendages().rudder().reset(0.0);
+    sail::Simulation& sim = boat->start(initial);
+
+    sail::harness::Autopilot pilot;
+    pilot.set_target(160.0 * kDeg);
+    const double dt = sail::Simulation::kFixedDt;
+    constexpr double kTurn = 30.0;
+    GybeRun out;
+    double heel0 = 0.0;
+    double left = -1.0;
+    for (int i = 0; i < static_cast<int>((kTurn + 15.0) / dt); ++i) {
+        const State& s = sim.state();
+        if (std::abs(sim.time() - kTurn) < 0.5 * dt) {
+            pilot.set_target(target_deg * kDeg);
+            heel0 = sail::heel_angle(s.rotation());
+            out.start_swing = boat->sheets().boom().swing;
+        }
+        c = boat->sheets().controls();
+        c.tiller = pilot.update(dt, sail::harness::course_true_wind_angle(s, *field, sim.time()),
+                                (s.rotation() * s.angular_velocity).z());
+        boat->appendages().set_controls(c);
+        boat->step();
+        const State& n = sim.state();
+        const sail::BoomState& b = boat->sheets().boom();
+        if (!std::isfinite(n.angular_velocity.norm()) || !std::isfinite(b.swing) ||
+            !std::isfinite(b.hull_moment)) {
+            out.finite = false;
+            break;
+        }
+        if (sim.time() < kTurn) continue;
+        out.peak_rate = std::max(out.peak_rate, std::abs(b.rate));
+        out.peak_hull_moment = std::max(out.peak_hull_moment, std::abs(b.hull_moment));
+        out.peak_roll_rate = std::max(out.peak_roll_rate, std::abs(n.angular_velocity.x()));
+        out.heel_excursion =
+            std::max(out.heel_excursion, std::abs(sail::heel_angle(n.rotation()) - heel0));
+        if (left < 0.0 && !b.at_limit) left = sim.time();
+        if (left >= 0.0 && out.cross_time < 0.0 && b.at_limit && b.swing * out.start_swing < 0.0) {
+            out.cross_time = sim.time() - left;
+        }
+    }
+    out.end_swing = boat->sheets().boom().swing;
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("the swinging boom and jib settle on the kinematic trims") {
+    struct Case {
+        double twa;
+        double mainsheet;
+        double jib_sheet;
+    };
+    for (const Case k : {Case{45.0, 0.95, 0.95}, Case{90.0, 0.6, 0.7}, Case{150.0, 0.1, 0.3},
+                         Case{150.0, 0.0, 0.0}, Case{45.0, 0.0, 0.95}}) {
+        CAPTURE(k.twa);
+        CAPTURE(k.mainsheet);
+        Controls c;
+        c.mainsheet = k.mainsheet;
+        c.jib_sheet_port = k.jib_sheet;
+        c.jib_sheet_starboard = k.jib_sheet;
+        const Swung s = swing_to_steady(k.twa, c, 20.0);
+        MESSAGE("TWA " << k.twa << ": main " << s.main / kDeg << " (kinematic "
+                       << s.kinematic_main / kDeg << "), jib " << s.jib / kDeg << " ("
+                       << s.kinematic_jib / kDeg << "), max rate " << s.max_rate);
+        CHECK(std::abs(s.main - s.kinematic_main) < 0.5 * kDeg);
+        CHECK(std::abs(s.jib - s.kinematic_jib) < 0.5 * kDeg);
+    }
+}
+
+TEST_CASE("a crash gybe swings the boom across hard; a controlled one is gentler") {
+    // A flat sail eased to the shrouds keeps the wind on its old face until the wind is forward of
+    // the boom, so the crash comes well by the lee: the turn carries on to TWA -110.
+    const GybeRun crash = gybe(0.0, -110.0);
+    const GybeRun controlled = gybe(0.97, -110.0);
+    for (const GybeRun* r : {&crash, &controlled}) {
+        MESSAGE("swing " << r->start_swing / kDeg << " -> " << r->end_swing / kDeg
+                         << " deg, cross " << r->cross_time << " s, peak rate " << r->peak_rate
+                         << " rad/s, peak hull moment " << r->peak_hull_moment
+                         << " N m, peak roll rate " << r->peak_roll_rate / kDeg
+                         << " deg/s, heel excursion " << r->heel_excursion / kDeg << " deg");
+        REQUIRE(r->finite);
+        CHECK(r->start_swing > 0.0);
+        CHECK(r->end_swing < 0.0);
+    }
+    CHECK(crash.cross_time > 0.5);
+    CHECK(crash.cross_time < 4.0);
+    CHECK(crash.peak_rate > 1.0);
+    CHECK(crash.peak_rate < 5.0);
+    CHECK(crash.peak_hull_moment > 1000.0);
+    CHECK(controlled.peak_rate < crash.peak_rate);
+    // The turn itself heels the boat about as far either way; the boom shows in the roll rate.
+    CHECK(controlled.peak_roll_rate < crash.peak_roll_rate);
+}
+
+TEST_CASE("an eased boom stays on its side sailing by the lee") {
+    const GybeRun by_the_lee = gybe(0.0, -160.0);
+    REQUIRE(by_the_lee.finite);
+    CHECK(by_the_lee.end_swing == doctest::Approx(by_the_lee.start_swing));
+    CHECK(by_the_lee.cross_time < 0.0);
 }

@@ -26,11 +26,18 @@ public:
 
     Vec3 clew(double swing) const;
     Vec3 sheet_point(double swing) const;
+    // Any point carried round the luff by `swing` from where it lies at zero swing.
+    Vec3 rotated(const Vec3& point, double swing) const;
+    const Vec3& tack() const { return tack_; }
+    // Unit, along the luff, oriented so a positive swing takes the clew to port.
+    const Vec3& axis() const { return axis_; }
     // rad: the tack-to-clew chord's angle in the body xy plane from dead aft, positive with the
     // clew to port, the angle SailTrim::angle_of_attack is measured from.
     double chord_angle(double swing) const;
     // The swing in [0, pi] whose chord_angle() is `angle` (clamped to [0, pi]).
     double swing_for_chord_angle(double angle) const;
+    // The same for either side: the swing in [-pi, pi] whose chord_angle() is `angle`.
+    double signed_swing_for_chord_angle(double angle) const;
 
     // m, straight from the sheet point to `lead`.
     double sheet_length(double swing, const Vec3& lead) const;
@@ -43,7 +50,6 @@ public:
 
 private:
     Vec3 tack_;
-    // Unit, oriented so a positive swing takes the clew to port.
     Vec3 axis_;
     Vec3 clew_;
     Vec3 sheet_point_;
@@ -84,12 +90,21 @@ struct SheetParams {
 
     // s, from full hoist to reefed and back.
     double reef_transition_time = 10.0;
+
+    // kg m^2, the boom and mainsail about the mast, with the air the sail carries as it swings.
+    // 0 places the main kinematically, as with no time step.
+    double main_swing_inertia = 0.0;
+    // s, the time constant with which the jib's chord angle follows its sheeted angle; 0 places
+    // it at once.
+    double jib_swing_time = 0.0;
 };
 
 // Reads sheets.json, the sail corners and sheeting hardware of sails.json (main tack, head,
 // clew, sheet_point_on_boom, traveler_centre and traveler_span; jib tack, head, clew,
 // track_fwd_end and track_aft_end) and the hull_hydro.json transform to the hull frame, from a
-// boat dossier directory. Throws BoatDataError on a missing or malformed file or field or a
+// boat dossier directory. main_swing_inertia is boom_mass boom_length^2 / 3 (a uniform spar on
+// the gooseneck) + sail_mass LP^2 / 6 (a uniform triangle with its luff on the mast, LP the
+// clew's distance from the luff) + air_added_inertia. Throws BoatDataError on a missing or malformed file or field or a
 // value out of range.
 SheetParams load_sheet_params(const std::filesystem::path& boat_dir);
 
@@ -131,8 +146,8 @@ struct SheetedSailState {
     // m, the sheet's length from its control.
     double sheet_length = 0.0;
     // rad, chord angles, positive with the clew to port: aligned with the apparent wind, as far
-    // as the sheet and the stop let it go, and the sail's, the smaller of the two in magnitude
-    // toward leeward.
+    // as the sheet and the stop let it go, and the sail's. At rest the sail's is the smaller of
+    // the two in magnitude toward leeward; swinging (see SheetController) it lags or overshoots.
     double free_angle = 0.0;
     double sheet_angle = 0.0;
     double angle = 0.0;
@@ -145,6 +160,20 @@ struct SheetedSailState {
     bool backed = false;
     // What was given to SailSet::set_trim.
     SailTrim trim;
+};
+
+// The main's boom, swinging about the mast. Moments are about SheetGeometry::axis(), positive
+// turning the boom to port.
+struct BoomState {
+    // rad, SheetGeometry swing, and rad/s its rate relative to the hull.
+    double swing = 0.0;
+    double rate = 0.0;
+    // N m: the sail's on the boom, its own motion through the air included, and the boom's
+    // reaction on the hull, added to the wrench.
+    double aero_moment = 0.0;
+    double hull_moment = 0.0;
+    // Held by the sheet or the stop at either end of its travel.
+    bool at_limit = false;
 };
 
 // Turns Controls into each sail's angle, flat and reef, and gives them to a SailSet as SailTrim.
@@ -172,8 +201,28 @@ struct SheetedSailState {
 // twist function, which is how the car's twist is felt. Reef: area fraction
 // 1 - depth (1 - reefed_area_fraction), SailTrim::reef its square root.
 //
-// Time: each update steps the reef by the time elapsed since the previous one; the first, a
-// repeated time or a time that runs backwards steps nothing.
+// Boom (main_swing_inertia > 0): between updates the boom swings as a rigid body about the mast,
+// I d(omega)/dt = M_aero, omega its rate in inertial terms (rate relative to the hull plus the
+// hull's rate about the mast), so a turning hull swings under a free boom. M_aero is the moment
+// about the mast of the main's strip forces from the SailSet's latest result, each at its centre
+// of effort carried round to the boom's swing, plus the change in a quasi-steady section force
+// at the whole centre of effort when the air is taken relative to the sail's own motion there.
+// That motion is the swing rate at LP^2 / (6 r_ce), so it damps the swing as a uniform triangle
+// would to first order. The sheet and the stop bound the swing on both sides, the windward bound
+// being the sheet's reach (2 nearest_swing - limit_swing, as for a backed jib); reaching one
+// stops the boom dead, an inelastic impulse. The hull's mass properties already carry the boom
+// fixed on the centreline, so the hull takes -I d(rate)/dt about the mast, the boom's
+// acceleration relative to the hull; on the sheet in a steady breeze that is zero and the angle
+// is the kinematic one above. The SailSet still applies the sail force at its centreline centre
+// of effort, so the boom's angle does not move the sail force's line of action on the hull.
+// The main's lead and side still follow the wind: at a gybe the traveler car crosses with it.
+//
+// Jib (jib_swing_time > 0): its chord angle follows the angle above with that time constant, so
+// a tack or gybe takes the clew across in a few time constants rather than at once.
+//
+// Time: each update steps the reef, the boom and the jib by the time elapsed since the previous
+// one. The first, a repeated time or a time that runs backwards steps nothing: the boom and the
+// jib are put at the angles above at rest, and the boom adds no moment.
 class SheetController final : public ForceModule {
 public:
     // `sails` must outlive this and have the two sails `params` names. Throws
@@ -181,7 +230,7 @@ public:
     // and std::out_of_range on a sail the SailSet does not have.
     SheetController(SheetParams params, SailSet& sails, std::shared_ptr<const WindField> wind);
 
-    // Calls update(); adds nothing to `wrench`.
+    // Calls update(); adds the boom's hull_moment about the mast.
     void accumulate(const State& state, double t, Wrench& wrench) override;
     void update(const State& state, double t);
 
@@ -201,6 +250,7 @@ public:
 
     const SheetedSailState& main() const { return main_.state; }
     const SheetedSailState& jib() const { return jib_.state; }
+    const BoomState& boom() const { return boom_; }
     const ReefActuator& reef() const { return reef_; }
     const SheetParams& params() const { return params_; }
 
@@ -220,6 +270,10 @@ private:
         double shortest = 0.0;
         double longest = 0.0;
         double luff_aoa = 0.0;
+        // m, the clew's distance from the luff at full hoist.
+        double luff_perpendicular = 0.0;
+        // rad, the chord angle the sail was last set at.
+        double angle = 0.0;
         std::optional<Tack> tack;
         SheetedSailState state;
     };
@@ -228,7 +282,13 @@ private:
     // The sheet on the sail's side applies; `port_lead` is the lead with the sail to port.
     void trim(Sail& sail, const SheetedSailParams& p, const State& state, double t,
               double port_sheet, double starboard_sheet, const Vec3& port_lead, double flat,
-              bool can_back);
+              bool can_back, double dt);
+    // Swings the boom by dt within [lo, hi] and returns the new swing.
+    double step_boom(const State& state, const ApparentWind& wind, double dt, double lo,
+                     double hi);
+    // About the mast, the main's quasi-steady section force at `ce` (relative to the tack, swung)
+    // in body-frame air velocity `air`, the sail at `swing`.
+    double section_moment(const Vec3& air, const Vec3& ce, double swing) const;
 
     SheetParams params_;
     SailSet& sails_;
@@ -240,6 +300,9 @@ private:
     bool has_time_ = false;
     double last_time_ = 0.0;
     bool jib_backing_ = false;
+    BoomState boom_;
+    // rad/s, the boom's rate about the mast in inertial terms.
+    double boom_omega_ = 0.0;
 };
 
 }  // namespace sail

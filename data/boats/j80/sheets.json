@@ -1,5 +1,5 @@
 {
-  "comments": "Sheet and shape-control mapping for sail::SheetController. The sheeting geometry (sail corners, mainsheet strop on the boom, traveler, jib tracks) is read from sails.json; this file holds the parameters that turn the controls into sail angles, ORC flat and reef. A sheet runs linearly in length from its longest (control 0, the sail at max_angle with the main's traveler car centred or the jib car mid-track) to its shortest (control 1, two-blocked at the same lead). Backstay 0..1 lowers flat linearly from 1 to flat_at_full_backstay; jib car 0 (forward) to 1 (aft) multiplies the jib's flat from 1 to flat_with_car_aft. The reef moves the area from full hoist to reefed_area_fraction of it over transition_time.",
+  "comments": "Sheet and shape-control mapping for sail::SheetController. The sheeting geometry (sail corners, mainsheet strop on the boom, traveler, jib tracks) is read from sails.json; this file holds the parameters that turn the controls into sail angles, ORC flat and reef. A sheet runs linearly in length from its longest (control 0, the sail at max_angle with the main's traveler car centred or the jib car mid-track) to its shortest (control 1, two-blocked at the same lead). Backstay 0..1 lowers flat linearly from 1 to flat_at_full_backstay; jib car 0 (forward) to 1 (aft) multiplies the jib's flat from 1 to flat_with_car_aft. The reef moves the area from full hoist to reefed_area_fraction of it over transition_time. The main's boom swings about the mast with the inertia of boom_mass, boom_length, sail_mass and air_added_inertia; the jib's angle follows its sheeted angle with swing_time_constant.",
   "main": {
     "max_angle": {
       "value": 80.0,
@@ -21,6 +21,34 @@
       "source": "estimate; no J/80 reef measurement",
       "confidence": "low",
       "method": "one slab reef on the J/80 main; reef band roughly 20–30% of the luff up from the tack, removing about a quarter of the area"
+    },
+    "boom_mass": {
+      "value": 9.6,
+      "unit": "kg",
+      "source": "mass.json boom (J/80 Class Rules 2024, C.8.2 class minimum)",
+      "confidence": "medium",
+      "method": "the boom with its fittings at the class minimum weight; for the swing it is a uniform spar pinned at the gooseneck, I = m L^2 / 3"
+    },
+    "boom_length": {
+      "value": 3.81,
+      "unit": "m",
+      "source": "ORC J/80 OD certificate 2019, p.2 (E), as mass.json boom shape",
+      "confidence": "medium",
+      "method": "the boom taken as long as the main's foot E, gooseneck to clew"
+    },
+    "sail_mass": {
+      "value": 9.0,
+      "unit": "kg",
+      "source": "estimate from mass.json mainsail (J/80 Class Rules 2024, G.3.3, 8 kg minimum excluding battens)",
+      "confidence": "low",
+      "method": "8 kg class minimum plus about 1 kg of battens; for the swing a uniform triangle with its luff on the mast, I = m LP^2 / 6 with LP the clew's distance from the luff (3.81 m from sails.json)"
+    },
+    "air_added_inertia": {
+      "value": 75.0,
+      "unit": "kg m^2",
+      "source": "estimate; no measurement",
+      "confidence": "low",
+      "method": "air the sail carries as it swings: a flat plate of chord c turning about its leading edge carries 9 pi rho c^4 / 128 per unit span (added mass rho pi c^2 / 4 at mid-chord), integrated up a triangle of foot 3.81 m and luff 9.14 m (sails.json main) gives 104 kg m^2 at rho 1.225; about 0.7 of that for the sail's aspect ratio of about 4, whose tip and foot let air spill round"
     }
   },
   "jib": {
@@ -51,6 +79,13 @@
       "source": "modelling choice",
       "confidence": "low",
       "method": "the jib is not reefed; the reef control acts on the main only"
+    },
+    "swing_time_constant": {
+      "value": 0.5,
+      "unit": "s",
+      "source": "estimate; no measurement",
+      "confidence": "low",
+      "method": "time constant of the jib's chord angle following its sheeted angle, so a tack or gybe takes the clew across in about 1 to 1.5 s, as a jib with light sheets crosses in a breeze"
     }
   },
   "reef": {
