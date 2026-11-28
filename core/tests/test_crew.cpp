@@ -9,6 +9,7 @@
 #include "sail/boat_sim.hpp"
 #include "sail/crew.hpp"
 #include "sail/foil.hpp"
+#include "sail/harness/autopilot.hpp"
 
 namespace {
 
@@ -263,4 +264,161 @@ TEST_CASE("BoatSim::advance moves the crew as the same number of step() calls do
     CHECK(advanced->simulation().state().position == stepped->simulation().state().position);
     CHECK(advanced->simulation().state().linear_velocity ==
           stepped->simulation().state().linear_velocity);
+}
+
+namespace {
+
+// Starboard tack close-hauled at TWS 10 with the port jib sheet the working one (a close-hauled
+// setting: below about 0.91 the rigid jib's sheet lets the clew reach the centreline, so it could
+// not stay backed), then the tiller
+// hard over through head to wind and the autopilot onto port tack. `on_step` runs after every step
+// with the time since head to wind, negative before it.
+template <typename F>
+double scripted_tack(BoatSim& boat, JibCrewMode mode, double working, double after_htw, F on_step) {
+    const auto wind = std::make_shared<const UniformWind>(10.0 * kKnot, 90.0 + 45.0);
+    boat.set_wind(wind);
+    boat.set_jib_crew_mode(mode);
+    Controls trim;
+    trim.mainsheet = 0.8;
+    trim.jib_sheet_port = working;
+    trim.jib_sheet_starboard = 0.0;
+    boat.set_controls(trim);
+    State initial = boat.equilibrium().pose;
+    initial.linear_velocity = Vec3(2.5, 0.0, 0.0);
+    boat.appendages().rudder().reset(0.0);
+    Simulation& sim = boat.start(initial);
+
+    harness::Autopilot pilot;
+    pilot.set_target(45.0 * kDeg);
+    double htw = -1.0;
+    bool turning = false;
+    bool settled = false;
+    const int steps = static_cast<int>(std::lround((20.0 + 15.0 + after_htw) / kDt));
+    for (int i = 0; i < steps; ++i) {
+        const State& s = sim.state();
+        const double twa = harness::true_wind_angle(s, *wind, sim.time());
+        if (!turning && sim.time() >= 20.0) turning = true;
+        if (turning && htw < 0.0 && twa <= 0.0) htw = sim.time();
+        if (turning && !settled && twa < -30.0 * kDeg) {
+            settled = true;
+            pilot.set_target(-45.0 * kDeg);
+            pilot.reset();
+        }
+        Controls c = boat.sheets().controls();
+        c.tiller = turning && !settled
+                       ? 1.0
+                       : pilot.update(kDt, harness::course_true_wind_angle(s, *wind, sim.time()),
+                                      (s.rotation() * s.angular_velocity).z());
+        boat.appendages().set_controls(c);
+        boat.step();
+        const double since = htw < 0.0 ? -1.0 : sim.time() - htw;
+        on_step(since);
+        if (htw >= 0.0 && since >= after_htw) break;
+    }
+    return htw;
+}
+
+}  // namespace
+
+TEST_CASE("jib crew in auto releases the old sheet and trims the new one to the working setting") {
+    JibCrew crew;
+    crew.set_mode(JibCrewMode::auto_trim);
+    Controls c;
+    c.jib_sheet_port = 0.7;
+    c.jib_sheet_starboard = 0.2;
+    crew.step(kDt, 30.0 * kDeg, c);
+    REQUIRE(crew.tack() == Tack::Starboard);
+    crew.step(kDt, -1.0 * kDeg, c);
+    CHECK(crew.turns() == 0);
+    CHECK(c.jib_sheet_port == 0.7);
+
+    crew.step(kDt, -5.0 * kDeg, c);
+    CHECK(crew.turns() == 1);
+    CHECK(crew.tack() == Tack::Port);
+    CHECK(crew.turning());
+    CHECK(crew.working_setting() == 0.7);
+    double t = kDt;
+    while (crew.turning() && t < 10.0) {
+        crew.step(kDt, -30.0 * kDeg, c);
+        t += kDt;
+        if (t <= 0.25) CHECK(c.jib_sheet_port > 0.0);
+    }
+    CHECK(c.jib_sheet_port == 0.0);
+    CHECK(c.jib_sheet_starboard == 0.7);
+    CHECK(t == doctest::Approx(crew.params().trim_time).epsilon(0.02));
+}
+
+TEST_CASE("jib crew calls a gybe past dead downwind and leaves the sheets alone in manual") {
+    JibCrew crew;
+    crew.set_mode(JibCrewMode::manual);
+    Controls c;
+    c.jib_sheet_port = 0.3;
+    crew.step(kDt, 170.0 * kDeg, c);
+    crew.step(kDt, 179.5 * kDeg, c);
+    crew.step(kDt, -179.5 * kDeg, c);
+    CHECK(crew.turns() == 0);
+    crew.step(kDt, -170.0 * kDeg, c);
+    CHECK(crew.turns() == 1);
+    CHECK(crew.tack() == Tack::Port);
+    CHECK_FALSE(crew.turning());
+    for (int i = 0; i < 1000; ++i) crew.step(kDt, -170.0 * kDeg, c);
+    CHECK(c.jib_sheet_port == 0.3);
+    CHECK(c.jib_sheet_starboard == 0.0);
+}
+
+TEST_CASE("jib crew rejects bad times and does nothing for a bad step") {
+    CHECK_THROWS_AS(JibCrew(JibCrewParams{.trim_time = 0.0}), std::invalid_argument);
+    CHECK_THROWS_AS(JibCrew(JibCrewParams{.release_time = -1.0}), std::invalid_argument);
+    CHECK_THROWS_AS(JibCrew(JibCrewParams{.deadband = -0.1}), std::invalid_argument);
+    JibCrew crew;
+    Controls c;
+    crew.step(0.0, 0.5, c);
+    crew.step(kDt, std::nan(""), c);
+    CHECK_FALSE(crew.tack().has_value());
+}
+
+TEST_CASE("auto crew tack: the new jib sheet is at the old setting within 4 s of head to wind") {
+    const auto boat = BoatSim::load(kBoatDir, naca0012());
+    constexpr double kWorking = 0.97;
+    const double htw = scripted_tack(*boat, JibCrewMode::auto_trim, kWorking, 4.0, [](double) {});
+    REQUIRE(htw > 0.0);
+    CHECK(boat->jib_crew().turns() == 1);
+    CHECK_FALSE(boat->jib_crew().turning());
+    CHECK(boat->sheets().controls().jib_sheet_starboard == doctest::Approx(kWorking));
+    CHECK(boat->sheets().controls().jib_sheet_port == 0.0);
+    CHECK(boat->sheets().jib().tack == Tack::Port);
+    CHECK_FALSE(boat->sheets().jib().backed);
+    // The crew mass has left the old windward rail (starboard, y < 0).
+    CHECK(boat->crew().position().y >= 0.0);
+}
+
+TEST_CASE("manual crew tack: the jib stays backed until the old sheet is released") {
+    const auto boat = BoatSim::load(kBoatDir, naca0012());
+    constexpr double kWorking = 0.97;
+    const double htw = scripted_tack(*boat, JibCrewMode::manual, kWorking, 2.0, [](double) {});
+    REQUIRE(htw > 0.0);
+    CHECK(boat->jib_crew().turns() == 1);
+    CHECK(boat->sheets().controls().jib_sheet_port == kWorking);
+    CHECK(boat->sheets().controls().jib_sheet_starboard == 0.0);
+    CHECK(boat->sheets().jib().backed);
+    CHECK(boat->sheets().jib().tack == Tack::Starboard);
+    CHECK(boat->sheets().jib().wind.awa_sail < 0.0);
+
+    Controls released = boat->sheets().controls();
+    released.jib_sheet_port = 0.0;
+    boat->set_controls(released);
+    boat->step();
+    boat->step();
+    CHECK_FALSE(boat->sheets().jib().backed);
+    CHECK(boat->sheets().jib().tack == Tack::Port);
+}
+
+TEST_CASE("jib crew off leaves the jib crossing with the wind, as before the crew") {
+    const auto boat = BoatSim::load(kBoatDir, naca0012());
+    const double htw = scripted_tack(*boat, JibCrewMode::off, 0.97, 1.0, [&](double since) {
+        if (since >= 0.0) CHECK_FALSE(boat->sheets().jib().backed);
+    });
+    REQUIRE(htw > 0.0);
+    CHECK(boat->sheets().controls().jib_sheet_port == 0.97);
+    CHECK(boat->sheets().jib().tack == Tack::Port);
 }

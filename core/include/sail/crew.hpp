@@ -1,7 +1,10 @@
 #pragma once
 
 #include <filesystem>
+#include <numbers>
+#include <optional>
 
+#include "sail/controls.hpp"
 #include "sail/mass_model.hpp"
 #include "sail/rigid_body.hpp"
 #include "sail/wind.hpp"
@@ -81,5 +84,68 @@ private:
     CrewParams params_;
     CrewPosition position_;
 };
+
+// Who works the jib sheets through a tack or gybe. `off` leaves both sheets to the caller and the
+// jib crossing with the wind, as before there was a jib crew; `auto_trim` has the crew release the
+// old sheet and trim the new one; `manual` leaves the sheets to the player with the jib backing
+// until the old sheet is released.
+enum class JibCrewMode { off, auto_trim, manual };
+
+struct JibCrewParams {
+    // s, the new sheet from where it lies to the previous working setting.
+    double trim_time = 2.5;
+    // s, the old sheet from fully trimmed to fully eased.
+    double release_time = 0.5;
+    // rad of the jib's AWA past head to wind (or dead downwind for a gybe) before the crew calls
+    // the turn, so a boat stalled head to wind does not set them working the sheets back and forth.
+    double deadband = 2.0 * std::numbers::pi / 180.0;
+};
+
+// The jib crew. The leeward sheet is the working one: the port sheet on starboard tack (AWA > 0).
+// Its setting is remembered while no turn is under way. A turn is called when the jib's AWA
+// changes sign by more than the deadband, past head to wind for a tack or past dead downwind for
+// a gybe; in auto_trim the crew then eases the old sheet to 0 over release_time and brings the new
+// one to the remembered setting at a constant rate that takes trim_time, both starting at once.
+// Anything else moving the sheets meanwhile is added to, not overridden. Turning back before the
+// crew finishes calls a new turn toward the same remembered setting.
+class JibCrew {
+public:
+    // Throws std::invalid_argument on a non-positive or non-finite time or a negative deadband.
+    explicit JibCrew(const JibCrewParams& params = {});
+
+    void set_mode(JibCrewMode mode) { mode_ = mode; }
+    JibCrewMode mode() const { return mode_; }
+
+    // Forgets the tack and any turn under way; the next step takes the tack from the wind.
+    void reset();
+
+    // Advances by `dt` seconds for the jib's AWA `awa` (rad), working the jib sheets of `controls`
+    // in auto_trim. Non-positive or non-finite dt does nothing.
+    void step(double dt, double awa, Controls& controls);
+
+    // The tack the crew is sailing; empty before the first step.
+    const std::optional<Tack>& tack() const { return tack_; }
+    // An auto_trim release and trim under way.
+    bool turning() const { return turning_; }
+    // The leeward sheet's setting from before the turn.
+    double working_setting() const { return working_; }
+    // Turns called since reset().
+    int turns() const { return turns_; }
+    const JibCrewParams& params() const { return params_; }
+
+private:
+    JibCrewParams params_;
+    JibCrewMode mode_ = JibCrewMode::off;
+    std::optional<Tack> tack_;
+    bool turning_ = false;
+    double working_ = 0.0;
+    double trim_rate_ = 0.0;
+    int turns_ = 0;
+};
+
+// The jib sheet that works on `tack`: the leeward one.
+inline double& leeward_jib_sheet(Controls& controls, Tack tack) {
+    return tack == Tack::Starboard ? controls.jib_sheet_port : controls.jib_sheet_starboard;
+}
 
 }  // namespace sail

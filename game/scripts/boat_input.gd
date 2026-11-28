@@ -52,15 +52,17 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed(&"helm_centre"):
 		_boat.tiller = 0.0
 	_boat.tiller = _next_helm(_boat.tiller, delta, fast)
-	_boat.mainsheet = _held(_boat.mainsheet, &"mainsheet_in", &"mainsheet_out", sheet_step, 0.0, 1.0)
-
-	var jib_in := Input.get_action_strength(&"jib_sheet_in")
-	var jib_out := Input.get_action_strength(&"jib_sheet_out")
-	if jib_in != jib_out:
-		if _leeward_is_port():
-			_boat.jib_sheet_port = clampf(_boat.jib_sheet_port + (jib_in - jib_out) * sheet_step, 0.0, 1.0)
-		else:
-			_boat.jib_sheet_starboard = clampf(_boat.jib_sheet_starboard + (jib_in - jib_out) * sheet_step, 0.0, 1.0)
+	var select := Input.is_action_pressed(&"jib_sheet_select")
+	if not select:
+		_boat.mainsheet = _held(_boat.mainsheet, &"mainsheet_in", &"mainsheet_out", sheet_step, 0.0, 1.0)
+		var jib_in := Input.get_action_strength(&"jib_sheet_in")
+		var jib_out := Input.get_action_strength(&"jib_sheet_out")
+		if jib_in != jib_out:
+			if _leeward_is_port():
+				_boat.jib_sheet_port = clampf(_boat.jib_sheet_port + (jib_in - jib_out) * sheet_step, 0.0, 1.0)
+			else:
+				_boat.jib_sheet_starboard = clampf(_boat.jib_sheet_starboard + (jib_in - jib_out) * sheet_step, 0.0, 1.0)
+	_work_jib_sheets(sheet_step, select)
 
 	_boat.traveler = _held(_boat.traveler, &"traveler_leeward", &"traveler_windward", TRAVELER_RATE * delta, -1.0, 1.0)
 	_boat.backstay = clampf(_boat.backstay + _backstay_push() * sheet_step, 0.0, 1.0)
@@ -77,6 +79,30 @@ func _process(delta: float) -> void:
 func _held(value: float, increase: StringName, decrease: StringName, step: float, lo: float, hi: float) -> float:
 	var push := Input.get_action_strength(increase) - Input.get_action_strength(decrease)
 	return clampf(value + push * step, lo, hi)
+
+
+# Each jib sheet on its own, for tacking without the crew: a release throws the sheet off at once,
+# as a crew lets it run off the winch, and a trim pulls it in at the sheet rate. On a pad, holding
+# jib_sheet_select makes the left trigger and bumper the port sheet's trim and release and the
+# right pair the starboard sheet's, in place of the mainsheet and the leeward jib sheet.
+func _work_jib_sheets(step: float, select: bool) -> void:
+	var port_trim := Input.get_action_strength(&"jib_port_trim")
+	var starboard_trim := Input.get_action_strength(&"jib_starboard_trim")
+	var port_release := Input.is_action_just_pressed(&"jib_port_release")
+	var starboard_release := Input.is_action_just_pressed(&"jib_starboard_release")
+	if select:
+		port_trim = maxf(port_trim, Input.get_action_strength(&"jib_sheet_in"))
+		starboard_trim = maxf(starboard_trim, Input.get_action_strength(&"mainsheet_in"))
+		port_release = port_release or Input.is_action_just_pressed(&"jib_sheet_out")
+		starboard_release = starboard_release or Input.is_action_just_pressed(&"mainsheet_out")
+	if port_release:
+		_boat.jib_sheet_port = 0.0
+	elif port_trim > 0.0:
+		_boat.jib_sheet_port = clampf(_boat.jib_sheet_port + port_trim * step, 0.0, 1.0)
+	if starboard_release:
+		_boat.jib_sheet_starboard = 0.0
+	elif starboard_trim > 0.0:
+		_boat.jib_sheet_starboard = clampf(_boat.jib_sheet_starboard + starboard_trim * step, 0.0, 1.0)
 
 
 func _backstay_push() -> float:

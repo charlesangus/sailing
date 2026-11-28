@@ -140,6 +140,9 @@ struct SheetedSailState {
     double aoa = 0.0;
     // |aoa| below the sail's luff_aoa.
     bool luffing = false;
+    // The jib held on its old side by the old sheet after the wind has crossed to the other: only
+    // with jib backing on (SheetController::set_jib_backing).
+    bool backed = false;
     // What was given to SailSet::set_trim.
     SailTrim trim;
 };
@@ -158,7 +161,11 @@ struct SheetedSailState {
 // The traveler moves the main's lead across the boat and the jib car moves the jib's along its
 // track, so either changes the angle at a constant sheet; the main can be sheeted to windward of
 // the centreline with the car there. A tack or gybe, the wind crossing to the sail's other side,
-// moves it to the new leeward side at once.
+// moves it to the new leeward side at once, except a jib with backing on (set_jib_backing): it
+// stays on its old side, pressed by the wind against the old sheet, while that sheet holds the
+// clew short of the centreline. A sheet's reach is symmetric about the swing nearest its lead, so
+// the backed swing is 2 nearest_swing - limit_swing; once that is no longer positive the jib
+// crosses.
 //
 // Shape: flat = 1 - backstay (1 - flat_at_full_backstay) for both sails, the jib's times
 // 1 - jib_car (1 - jib_flat_with_car_aft). The ORC flat also lowers the centre of effort by its
@@ -186,6 +193,11 @@ public:
     void reset(double reefed = 0.0);
 
     void set_wind(std::shared_ptr<const WindField> wind);
+
+    // Off by default: the windward jib sheet is ignored and the jib crosses with the wind, as for a
+    // caller that sets both jib sheets alike. Kept by reset().
+    void set_jib_backing(bool on) { jib_backing_ = on; }
+    bool jib_backing() const { return jib_backing_; }
 
     const SheetedSailState& main() const { return main_.state; }
     const SheetedSailState& jib() const { return jib_.state; }
@@ -215,7 +227,8 @@ private:
     Sail make_sail(const SheetedSailParams& p, const Vec3& reference_lead) const;
     // The sheet on the sail's side applies; `port_lead` is the lead with the sail to port.
     void trim(Sail& sail, const SheetedSailParams& p, const State& state, double t,
-              double port_sheet, double starboard_sheet, const Vec3& port_lead, double flat);
+              double port_sheet, double starboard_sheet, const Vec3& port_lead, double flat,
+              bool can_back);
 
     SheetParams params_;
     SailSet& sails_;
@@ -226,6 +239,7 @@ private:
     Sail jib_;
     bool has_time_ = false;
     double last_time_ = 0.0;
+    bool jib_backing_ = false;
 };
 
 }  // namespace sail

@@ -57,6 +57,11 @@ public:
     godot::PackedFloat32Array get_gust_grid(const godot::Vector3& centre, double size_m,
                                             int n) const;
 
+    // True: the crew releases and trims the jib sheets through a tack or gybe. False: the player
+    // does, and the jib backs until the old sheet is released. The crew moves across either way.
+    void set_crew_auto_jib(bool on);
+    bool get_crew_auto_jib() const { return crew_auto_jib_; }
+
     void set_tiller(double v);
     double get_tiller() const { return controls_.tiller; }
     void set_mainsheet(double v);
@@ -106,6 +111,7 @@ private:
     godot::Dictionary build_state() const;
     void apply_wind();
     void apply_controls(const sail::Controls& controls);
+    void apply_jib_crew_mode();
     void update_transform();
     int timed_advance(double seconds);
     void fail(const char* what, const char* detail);
@@ -122,6 +128,7 @@ private:
     double wind_speed_mps_ = 0.0;
     double wind_from_deg_ = 0.0;
     sail::Controls controls_;
+    bool crew_auto_jib_ = true;
     std::optional<std::size_t> main_index_;
     std::optional<std::size_t> jib_index_;
     godot::String last_error_;

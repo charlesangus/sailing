@@ -295,35 +295,52 @@ void SheetController::update(const State& state, double t) {
 
     const Vec3 car(0.0, 0.5 * controls_.traveler * params_.traveler_span, 0.0);
     trim(main_, params_.main, state, t, controls_.mainsheet, controls_.mainsheet,
-         params_.traveler_centre + car, main_flat);
+         params_.traveler_centre + car, main_flat, false);
     const Vec3 jib_lead = params_.jib_track_forward +
                           controls_.jib_car * (params_.jib_track_aft - params_.jib_track_forward);
     trim(jib_, params_.jib, state, t, controls_.jib_sheet_port, controls_.jib_sheet_starboard,
-         jib_lead, jib_flat);
+         jib_lead, jib_flat, jib_backing_);
 }
 
 void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& state, double t,
                            double port_sheet, double starboard_sheet, const Vec3& port_lead,
-                           double flat) {
+                           double flat, bool can_back) {
     const SailState& placed = sails_.last_result().sails[sail.index];
     const ApparentWind wind = apparent_wind(
         state, placed.centre_of_effort - sails_.params().reference_point, *wind_, t);
     const double awa = wind.awa_sail;
+    const auto sheet_for = [&](Tack tack) {
+        return tack == Tack::Starboard ? port_sheet : starboard_sheet;
+    };
+    const auto length_for = [&](double sheet) {
+        return sail.longest - sheet * (sail.longest - sail.shortest);
+    };
+    const auto limit_for = [&](double length) {
+        return std::min(sail.geometry.limit_swing(port_lead, length), sail.stop_swing);
+    };
+    // The stop limits the swing outboard only, so the sheet's own reach sets the backed swing.
+    const auto backed_swing = [&](double length) {
+        return 2.0 * sail.geometry.nearest_swing(port_lead) -
+               sail.geometry.limit_swing(port_lead, length);
+    };
+
+    bool held = false;
     if (!sail.tack) {
         sail.tack = awa < 0.0 ? Tack::Port : Tack::Starboard;
-    } else if (*sail.tack == Tack::Starboard && awa < 0.0) {
-        sail.tack = Tack::Port;
-    } else if (*sail.tack == Tack::Port && awa > 0.0) {
-        sail.tack = Tack::Starboard;
+    } else if ((*sail.tack == Tack::Starboard && awa < 0.0) ||
+               (*sail.tack == Tack::Port && awa > 0.0)) {
+        held = can_back && backed_swing(length_for(sheet_for(*sail.tack))) > 0.0;
+        if (!held) sail.tack = *sail.tack == Tack::Starboard ? Tack::Port : Tack::Starboard;
     }
     const double side = *sail.tack == Tack::Starboard ? 1.0 : -1.0;
-    const double sheet = side > 0.0 ? port_sheet : starboard_sheet;
+    const double sheet = sheet_for(*sail.tack);
 
-    const double length = sail.longest - sheet * (sail.longest - sail.shortest);
-    const double limit = std::min(sail.geometry.limit_swing(port_lead, length), sail.stop_swing);
+    const double length = length_for(sheet);
+    const double limit = limit_for(length);
     const double sheet_angle = sail.geometry.chord_angle(limit);
     const double free_angle = std::abs(awa);
-    const double angle = std::min(free_angle, sheet_angle);
+    const double angle =
+        held ? sail.geometry.chord_angle(backed_swing(length)) : std::min(free_angle, sheet_angle);
 
     const double area_fraction = 1.0 - reef_.depth() * (1.0 - p.reefed_area_fraction);
 
@@ -332,11 +349,12 @@ void SheetController::trim(Sail& sail, const SheetedSailParams& p, const State& 
     st.tack = *sail.tack;
     st.lead = Vec3(port_lead.x(), side * port_lead.y(), port_lead.z());
     st.sheet_length = length;
-    st.free_angle = side * free_angle;
+    st.free_angle = held ? awa : side * free_angle;
     st.sheet_angle = side * sheet_angle;
     st.angle = side * angle;
     st.aoa = awa - st.angle;
     st.luffing = std::abs(st.aoa) < sail.luff_aoa;
+    st.backed = held;
     st.trim.flat = std::clamp(flat, 0.0, 1.0);
     st.trim.reef = std::sqrt(std::clamp(area_fraction, 0.0, 1.0));
     st.trim.angle_of_attack = st.aoa;

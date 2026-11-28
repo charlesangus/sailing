@@ -100,4 +100,60 @@ const CrewPosition& CrewController::step(double dt, double heel, const ApparentW
     return position_;
 }
 
+JibCrew::JibCrew(const JibCrewParams& params) : params_(params) {
+    const auto positive = [](double v) { return v > 0.0 && std::isfinite(v); };
+    if (!positive(params.trim_time) || !positive(params.release_time)) {
+        throw std::invalid_argument("JibCrew: trim and release times must be positive");
+    }
+    if (!(params.deadband >= 0.0) || !(params.deadband < 0.5 * std::numbers::pi)) {
+        throw std::invalid_argument("JibCrew: deadband must be in [0, pi / 2)");
+    }
+}
+
+void JibCrew::reset() {
+    tack_.reset();
+    turning_ = false;
+    working_ = 0.0;
+    trim_rate_ = 0.0;
+    turns_ = 0;
+}
+
+void JibCrew::step(double dt, double awa, Controls& controls) {
+    if (!(dt > 0.0) || !std::isfinite(dt) || !std::isfinite(awa)) return;
+    if (!tack_) {
+        tack_ = awa < 0.0 ? Tack::Port : Tack::Starboard;
+        working_ = leeward_jib_sheet(controls, *tack_);
+        return;
+    }
+    const double a = std::abs(awa);
+    const bool past = a > params_.deadband && a < std::numbers::pi - params_.deadband;
+    const bool crossed = past && (*tack_ == Tack::Starboard ? awa < 0.0 : awa > 0.0);
+    if (crossed) {
+        if (!turning_) working_ = leeward_jib_sheet(controls, *tack_);
+        tack_ = *tack_ == Tack::Starboard ? Tack::Port : Tack::Starboard;
+        ++turns_;
+        if (mode_ == JibCrewMode::auto_trim) {
+            turning_ = true;
+            trim_rate_ =
+                std::abs(working_ - leeward_jib_sheet(controls, *tack_)) / params_.trim_time;
+        }
+    }
+    if (mode_ != JibCrewMode::auto_trim) turning_ = false;
+    if (!turning_) {
+        working_ = leeward_jib_sheet(controls, *tack_);
+        return;
+    }
+    const Tack old_tack = *tack_ == Tack::Starboard ? Tack::Port : Tack::Starboard;
+    double& old_sheet = leeward_jib_sheet(controls, old_tack);
+    double& new_sheet = leeward_jib_sheet(controls, *tack_);
+    old_sheet = std::max(old_sheet - dt / params_.release_time, 0.0);
+    const double reach = trim_rate_ * dt;
+    if (std::abs(working_ - new_sheet) <= reach * (1.0 + 1e-9)) {
+        new_sheet = working_;
+    } else {
+        new_sheet += working_ > new_sheet ? reach : -reach;
+    }
+    if (old_sheet == 0.0 && new_sheet == working_) turning_ = false;
+}
+
 }  // namespace sail

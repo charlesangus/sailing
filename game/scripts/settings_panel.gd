@@ -20,6 +20,8 @@ var direction_slider: HSlider
 var gust_slider: HSlider
 var shift_slider: HSlider
 var preset_picker: OptionButton
+## On: the crew releases and trims the jib sheets through tacks and gybes (SailBoat.crew_auto_jib).
+var crew_auto_jib_toggle: CheckButton
 ## Dictionaries with name, tws_kn, direction_deg, gust_sigma_kn, shift_sigma_deg, puff_scale_m.
 var presets: Array = []
 
@@ -61,6 +63,7 @@ func _ready() -> void:
 	column.add_child(sections)
 
 	register_section("Wind", _build_wind_section())
+	register_section("Crew", _build_crew_section())
 	panel.visible = false
 
 
@@ -157,6 +160,22 @@ func _build_wind_section() -> Control:
 	return body
 
 
+func _build_crew_section() -> Control:
+	var body := VBoxContainer.new()
+	crew_auto_jib_toggle = CheckButton.new()
+	crew_auto_jib_toggle.text = "Crew tacks the jib"
+	crew_auto_jib_toggle.focus_mode = Control.FOCUS_ALL
+	crew_auto_jib_toggle.toggled.connect(_on_crew_auto_jib_toggled)
+	body.add_child(crew_auto_jib_toggle)
+	_sync_from_boat()
+	return body
+
+
+func _on_crew_auto_jib_toggled(on: bool) -> void:
+	if _boat != null:
+		_boat.crew_auto_jib = on
+
+
 static func load_presets(path: String = PRESETS_PATH) -> Array:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
@@ -204,6 +223,8 @@ func _sync_from_boat() -> void:
 	direction_slider.set_value_no_signal(_boat.wind_direction_deg)
 	gust_slider.set_value_no_signal(_boat.gust_strength_kn)
 	shift_slider.set_value_no_signal(_boat.shift_deg)
+	if crew_auto_jib_toggle != null:
+		crew_auto_jib_toggle.set_pressed_no_signal(_boat.crew_auto_jib)
 	_update_labels()
 
 

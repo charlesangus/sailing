@@ -228,6 +228,18 @@ void SailBoat::apply_controls(const sail::Controls& controls) {
     state_stale_ = true;
 }
 
+void SailBoat::set_crew_auto_jib(bool on) {
+    crew_auto_jib_ = on;
+    apply_jib_crew_mode();
+    state_stale_ = true;
+}
+
+void SailBoat::apply_jib_crew_mode() {
+    if (!boat_) return;
+    boat_->set_jib_crew_mode(crew_auto_jib_ ? sail::JibCrewMode::auto_trim
+                                            : sail::JibCrewMode::manual);
+}
+
 #define SAILGD_CONTROL_SETTER(name)          \
     void SailBoat::set_##name(double v) {    \
         sail::Controls c = controls_;        \
@@ -321,6 +333,7 @@ bool SailBoat::reset_boat(const godot::Vector3& position, double heading_deg, do
         boat_->reset();
         boat_->set_wind(wind_);
         boat_->set_controls(controls_);
+        apply_jib_crew_mode();
         sail::State initial = boat_->equilibrium().pose;
         const sail::Vec3 at = frames::godot_to_world(position);
         const double yaw = (90.0 - heading_deg) * kDeg;
@@ -372,6 +385,10 @@ int SailBoat::timed_advance(double seconds) {
     const auto start = std::chrono::steady_clock::now();
     const int steps = boat_->advance(seconds);
     const auto wall = std::chrono::steady_clock::now() - start;
+    // The jib crew works the sheets inside the core; without this the next control setter would
+    // push the player's stale sheet values back over the crew's.
+    controls_.jib_sheet_port = boat_->sheets().controls().jib_sheet_port;
+    controls_.jib_sheet_starboard = boat_->sheets().controls().jib_sheet_starboard;
     if (steps <= 0) return steps;
     window_wall_us_ += std::chrono::duration<double, std::micro>(wall).count();
     window_steps_ += steps;
@@ -464,8 +481,11 @@ godot::Dictionary SailBoat::build_state() const {
         }
         if (jib_index_ && *jib_index_ < sails.size()) {
             d["jib_stalled"] = sails[*jib_index_].stalled;
-            d["jib_backed"] = sails[*jib_index_].backed;
+            d["jib_backed"] = sails[*jib_index_].backed || jib.backed;
         }
+
+        d["crew_auto_jib"] = crew_auto_jib_;
+        d["jib_crew_trimming"] = boat.jib_crew().turning();
 
         const sail::CrewPosition& crew = boat.crew().position();
         d["crew_to_port_m"] = crew.y;
@@ -505,6 +525,8 @@ void SailBoat::_bind_methods() {
                          &SailBoat::set_wind_direction_deg);
     ClassDB::bind_method(D_METHOD("get_wind_direction_deg"), &SailBoat::get_wind_direction_deg);
 
+    ClassDB::bind_method(D_METHOD("set_crew_auto_jib", "on"), &SailBoat::set_crew_auto_jib);
+    ClassDB::bind_method(D_METHOD("get_crew_auto_jib"), &SailBoat::get_crew_auto_jib);
     ClassDB::bind_method(D_METHOD("set_tiller", "value"), &SailBoat::set_tiller);
     ClassDB::bind_method(D_METHOD("get_tiller"), &SailBoat::get_tiller);
     ClassDB::bind_method(D_METHOD("set_mainsheet", "value"), &SailBoat::set_mainsheet);
@@ -569,6 +591,8 @@ void SailBoat::_bind_methods() {
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shift_deg"), "set_shift_deg", "get_shift_deg");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "puff_scale_m"), "set_puff_scale_m",
                  "get_puff_scale_m");
+    ADD_PROPERTY(PropertyInfo(Variant::BOOL, "crew_auto_jib"), "set_crew_auto_jib",
+                 "get_crew_auto_jib");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tiller", godot::PROPERTY_HINT_RANGE, "-1,1,0.01"),
                  "set_tiller", "get_tiller");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "mainsheet", godot::PROPERTY_HINT_RANGE, "0,1,0.01"),

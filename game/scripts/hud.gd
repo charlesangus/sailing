@@ -193,6 +193,10 @@ func refresh() -> void:
 	lines.append("jib sheet port %4.2f stbd %4.2f  car %4.2f  reef %d" % [_boat.jib_sheet_port, _boat.jib_sheet_starboard, _boat.jib_car, int(_boat.reef)])
 	lines.append("main %s   jib %s" % [_sail_flags(s, "main"), _sail_flags(s, "jib")])
 	lines.append("crew %5.2f m to port, %4.2f m high%s" % [s["crew_to_port_m"], s["crew_height_m"], " (hiking)" if s["crew_hiking"] else ""])
+	var jib_crew := "auto" if s.get("crew_auto_jib", true) else "manual"
+	if s.get("jib_crew_trimming", false):
+		jib_crew += ", trimming"
+	lines.append("jib crew %s" % jib_crew)
 	if int(s.get("seabed_contacts", 0)) > 0:
 		lines.append("AGROUND: %d contacts, %.0f N" % [s["seabed_contacts"], s["seabed_normal_force_n"]])
 	lines.append("camera %s" % _camera_mode())
