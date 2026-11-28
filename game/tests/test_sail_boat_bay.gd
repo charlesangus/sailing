@@ -138,8 +138,8 @@ func _initialize() -> void:
 		_fail(mismatch)
 		return
 
-	if absf(float(first["seabed_z_m"]) - (-31.62)) > 0.01:
-		_fail("seabed z %.3f m at the start, expected -31.62" % float(first["seabed_z_m"]))
+	if absf(float(first["seabed_z_m"]) - (-9.91)) > 0.01:
+		_fail("seabed z %.3f m at the start, expected -9.91" % float(first["seabed_z_m"]))
 		return
 	if max_contacts != 0:
 		_fail("%d seabed contacts in open water" % max_contacts)

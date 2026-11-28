@@ -32,8 +32,8 @@ ORIGIN_Y_M = 2048.0
 HEIGHT_SCALE_M = 0.0025
 HEIGHT_OFFSET_M = -60.0
 
-START_X_M = 0.0
-START_Y_M = -1600.0
+START_X_M = 500.0
+START_Y_M = -400.0
 START_HEADING_DEG = 0.0
 INNER_BAY_X_M = 0.0
 INNER_BAY_Y_M = -200.0
@@ -268,7 +268,7 @@ def build_meta(seed, png_bytes, heights):
             "y_m": START_Y_M,
             "heading_deg": START_HEADING_DEG,
             "heading_convention": "compass: clockwise from north, 0 = north, 90 = east",
-            "note": "open water south of the harbour mouth, heading in through it",
+            "note": "inside the bay, about 180 m off the east shore with open water ahead and to the west",
         },
         "layout": {
             "open_sea": "south, deepening to about 34 m at the southern edge",

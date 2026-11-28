@@ -154,8 +154,8 @@ TEST_CASE("grounding: the bay's start depth matches meta.json") {
     const Bathymetry bay = Bathymetry::load(kDataDir / "scenes" / "bay" / "meta.json");
     CHECK(bay.width() == 1024);
     CHECK(bay.rows() == 1024);
-    MESSAGE("start seabed z " << bay.height(0.0, -1600.0) << " m");
-    CHECK(std::abs(bay.height(0.0, -1600.0) + 31.62) < 0.01);
+    MESSAGE("start seabed z " << bay.height(500.0, -400.0) << " m");
+    CHECK(std::abs(bay.height(500.0, -400.0) + 9.91) < 0.01);
 }
 
 TEST_CASE("grounding: contact points reach the keel tip") {
@@ -265,8 +265,8 @@ TEST_CASE("grounding: the bay start is clear of the seabed") {
         Bathymetry::load(kDataDir / "scenes" / "bay" / "meta.json"));
     const auto boat = BoatSim::load(kBoatDir, naca0012(), options);
     State initial = boat->equilibrium().pose;
-    initial.position.x() = 0.0;
-    initial.position.y() = -1600.0;
+    initial.position.x() = 500.0;
+    initial.position.y() = -400.0;
     boat->start(initial);
     for (int i = 0; i < 200; ++i) {
         boat->step();

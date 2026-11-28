@@ -29,10 +29,15 @@ func _ready() -> void:
 	if _input != null:
 		_input.settings_toggled.connect(toggle)
 
+	# A container does the centring: anchor presets applied in _ready see a zero-sized panel and
+	# park it off the right edge.
+	var centre := CenterContainer.new()
+	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
+	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(centre)
 	panel = PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
 	panel.custom_minimum_size = Vector2(360.0, 0.0)
-	add_child(panel)
+	centre.add_child(panel)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 10)

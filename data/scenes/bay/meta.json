@@ -35,11 +35,11 @@
     "seabed": "z_m < 0 is the seabed and the water depth is -z_m"
   },
   "start": {
-    "x_m": 0.0,
-    "y_m": -1600.0,
+    "x_m": 500.0,
+    "y_m": -400.0,
     "heading_deg": 0.0,
     "heading_convention": "compass: clockwise from north, 0 = north, 90 = east",
-    "note": "open water south of the harbour mouth, heading in through it"
+    "note": "inside the bay, about 180 m off the east shore with open water ahead and to the west"
   },
   "layout": {
     "open_sea": "south, deepening to about 34 m at the southern edge",
