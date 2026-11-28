@@ -289,6 +289,67 @@ TEST_CASE("under-trim past the knee collapses the lift to zero at the luff; over
     }
 }
 
+TEST_CASE("sail strips: area shares and centres rebuild the sail's centre of effort") {
+    SailSet sails(j80_params(), wind(10.0, 90.0));
+    for (std::size_t i = 0; i < sails.size(); ++i) {
+        CAPTURE(sails.params().sails[i].name);
+        const auto& st = sails.last_result().sails[i];
+        double share = 0.0;
+        Vec3 mean = Vec3::Zero();
+        for (const auto& strip : st.strips) {
+            share += strip.area_share;
+            mean += strip.area_share * strip.centre_of_effort;
+        }
+        CHECK(share == doctest::Approx(1.0));
+        CHECK(st.strips[0].area_share == doctest::Approx(5.0 / 9.0));
+        CHECK(st.strips[1].area_share == doctest::Approx(3.0 / 9.0));
+        CHECK(st.strips[2].area_share == doctest::Approx(1.0 / 9.0));
+        CHECK((mean - st.centre_of_effort).norm() < 1e-9);
+        CHECK(st.strips[0].centre_of_effort.z() < st.strips[1].centre_of_effort.z());
+        CHECK(st.strips[1].centre_of_effort.z() < st.strips[2].centre_of_effort.z());
+    }
+}
+
+TEST_CASE("sail strips: wind gradient gives speed and twist up the sail") {
+    const SailSetParams p = j80_params();
+    const double tws = 10.0 * kKnot;
+    SailSet sails(p, std::make_shared<sail::LogProfileWind>(tws, 90.0 + 90.0));
+    State state = sailing(6.0);
+    state.position.z() = p.reference_point.z();
+    Wrench w;
+    sails.accumulate(state, 0.0, w);
+    for (const auto& st : sails.last_result().sails) {
+        const double z0 = 0.005;
+        for (std::size_t k = 0; k < sail::kSailStrips; ++k) {
+            const double z = st.strips[k].centre_of_effort.z();
+            REQUIRE(z > 1.0);
+            // The wind is abeam, so the true wind speed shows in the body y component, and the
+            // boat's own speed does not.
+            const double expected = tws * std::log(z / z0) / std::log(10.0 / z0);
+            CHECK(std::abs(st.strips[k].wind.body.y()) == doctest::Approx(expected).epsilon(0.01));
+        }
+        CHECK(st.strips[1].wind.aws > st.strips[0].wind.aws);
+        CHECK(st.strips[2].wind.aws > st.strips[1].wind.aws);
+        CHECK(st.strips[1].wind.awa_sail > st.strips[0].wind.awa_sail);
+        CHECK(st.strips[2].wind.awa_sail > st.strips[1].wind.awa_sail);
+    }
+}
+
+TEST_CASE("sail strips: in a height-independent wind they sum to the single-strip force") {
+    SailSet sails(j80_params(), wind(10.0, 60.0));
+    Wrench w;
+    sails.accumulate(sailing(6.0), 0.0, w);
+    for (const auto& st : sails.last_result().sails) {
+        const double speed = st.wind.aws_sail;
+        REQUIRE(speed > 1.0);
+        const double wx = st.wind.body.x() / speed;
+        const double wy = st.wind.body.y() / speed;
+        const double load = 0.5 * 1.225 * speed * speed * st.area;
+        const Vec3 single = load * (st.cl * Vec3(wy, -wx, 0.0) + st.cd * Vec3(wx, wy, 0.0));
+        CHECK((st.force - single).norm() < 0.01 * single.norm());
+    }
+}
+
 TEST_CASE("J/80 sail forces at TWS 10 kn" * doctest::description("report")) {
     for (const auto& [twa, boat] : {std::pair{45.0, 5.92}, std::pair{90.0, 6.27}}) {
         SailSet sails(j80_params(), wind(10.0, twa));

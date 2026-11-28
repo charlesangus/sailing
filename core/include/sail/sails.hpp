@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <memory>
@@ -202,10 +203,35 @@ struct SailTrim {
     std::optional<double> angle_of_attack;
 };
 
+// Equal-height bands each sail is split into, bottom (foot) to top (head).
+inline constexpr std::size_t kSailStrips = 3;
+
+// One spanwise strip of a sail: its own apparent wind, so wind gradient and the rates of the boat
+// show up as twist in angle of attack, and its own share of the sail's force.
+struct SailStrip {
+    // Fraction of the sail's area, from the luff-perpendicular width of the sail triangle.
+    double area_share = 0.0;
+    // Hull frame, after reefing and twist: the strip's centre of effort.
+    Vec3 centre_of_effort = Vec3::Zero();
+    ApparentWind wind;
+    double blanketing = 1.0;
+    // Coefficients on the strip's own area, blanketing included, as in SailState.
+    double cl = 0.0;
+    double cd = 0.0;
+    double cd_parasitic = 0.0;
+    double aoa = 0.0;
+    bool luffing = false;
+    bool stalled = false;
+    bool backed = false;
+    // Body frame, N, acting at centre_of_effort.
+    Vec3 force = Vec3::Zero();
+};
+
 // What the latest evaluation found for one sail.
 struct SailState {
-    // At the centre of effort.
+    // At the sail's whole centre of effort, which the sheets trim against.
     ApparentWind wind;
+    std::array<SailStrip, kSailStrips> strips;
     // m^2, after reefing.
     double area = 0.0;
     // Hull frame, after reefing and twist.
@@ -217,11 +243,13 @@ struct SailState {
     double cl = 0.0;
     double cd = 0.0;
     double cd_parasitic = 0.0;
+    // aoa and the coefficients are area-weighted over the strips; the flags are the middle
+    // strip's, the one at the sail's mean height.
     double aoa = 0.0;
     bool luffing = false;
     bool stalled = false;
     bool backed = false;
-    // Body frame, N, acting at centre_of_effort.
+    // Body frame, N: the sum over the strips, whose moments about the CG are summed separately.
     Vec3 force = Vec3::Zero();
 };
 
@@ -250,7 +278,7 @@ struct SailSetResult {
     Wrench wrench;
 };
 
-// Sail forces from the apparent wind at each sail's centre of effort, by ORC's combined-rig
+// Sail forces from the apparent wind at the centre of effort of each of a sail's strips, by ORC's combined-rig
 // method. Allocates nothing per step.
 //
 // Each sail's Cl and Cd0 come from its table at its own awa_sail, or from its angle of attack.
