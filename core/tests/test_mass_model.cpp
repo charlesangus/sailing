@@ -2,6 +2,7 @@
 
 #include <Eigen/Eigenvalues>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -12,7 +13,11 @@
 #include <vector>
 
 #include "sail/boat_data.hpp"
+#include "sail/equilibrium.hpp"
+#include "sail/gravity.hpp"
+#include "sail/hydrostatics.hpp"
 #include "sail/mass_model.hpp"
+#include "sail/simulation.hpp"
 
 namespace {
 
@@ -24,7 +29,11 @@ using sail::MassModel;
 using sail::MassShape;
 using sail::Mat3;
 using sail::Mat6;
+using sail::State;
 using sail::Vec3;
+using sail::Vec6;
+
+constexpr double kDeg = std::numbers::pi / 180.0;
 
 const std::filesystem::path kBoatDir = std::filesystem::path(SAIL_TEST_DATA_DIR) / "boats" / "j80";
 
@@ -58,6 +67,19 @@ std::string read_text(const std::filesystem::path& file) {
 void write_text(const std::filesystem::path& file, const std::string& text) {
     std::ofstream out(file);
     out << text;
+}
+
+// Body-to-world rotation at heading `yaw`, trim and heel, in that order.
+Mat3 pose_rotation(double yaw, double trim, double heel) {
+    return (Eigen::AngleAxisd(yaw, Vec3::UnitZ()) * Eigen::AngleAxisd(trim, Vec3::UnitY()) *
+            Eigen::AngleAxisd(heel, Vec3::UnitX()))
+        .toRotationMatrix();
+}
+
+// Body-frame unit vector along the world horizontal 90 deg to port of the heading.
+Vec3 athwartships(const Mat3& r) {
+    const Vec3 forward = r.col(0);
+    return r.transpose() * Vec3(-forward.y(), forward.x(), 0.0).normalized();
 }
 
 // A scratch copy of the dossier files the loader reads, for corrupting one at a time.
@@ -245,6 +267,134 @@ TEST_CASE("J/80 added mass is the constant upright strip estimate whatever the c
     const Mat6 hiked = model.body_properties().added_mass;
     CHECK((hiked.bottomRightCorner<5, 5>() - upright.bottomRightCorner<5, 5>()).norm() == 0.0);
     CHECK(hiked(0, 0) == doctest::Approx(upright(0, 0)));
+}
+
+TEST_CASE("J/80 heel table is 1 upright and follows the heeled sections") {
+    const MassModel model = MassModel::load(kBoatDir, MassConfiguration::sailing);
+    const std::vector<Vec6>& table = model.heel_scale();
+    REQUIRE(table.size() == 37);
+    CHECK((table.front() - Vec6::Ones()).norm() < 1e-12);
+    CHECK(model.body_properties().heel_scale == table);
+    // 30 deg; the dossier README's half-ellipse fit to hull_physics.obj gives +40% sway, -33%
+    // heave and -62% roll.
+    const Vec6& heeled = table[6];
+    CHECK(heeled[0] == 1.0);
+    CHECK(heeled[1] == doctest::Approx(1.40).epsilon(0.02));
+    CHECK(heeled[2] == doctest::Approx(0.67).epsilon(0.02));
+    CHECK(heeled[3] == doctest::Approx(0.38).epsilon(0.03));
+    for (const Vec6& row : table) CHECK(row.minCoeff() > 0.0);
+}
+
+TEST_CASE("J/80 sideways effective mass at 30 deg heel stays near its upright value") {
+    const sail::BodyProperties body =
+        MassModel::load(kBoatDir, MassConfiguration::sailing).body_properties();
+    sail::BodyProperties fixed = body;
+    fixed.heel_scale.clear();
+    const auto sideways = [](const sail::BodyProperties& b, const Mat3& r) {
+        const Vec3 d = athwartships(r);
+        return d.dot(b.generalised_mass(r).topLeftCorner<3, 3>() * d);
+    };
+    const double upright = sideways(body, Mat3::Identity());
+    CHECK(upright == doctest::Approx(body.mass + body.added_mass(1, 1)));
+    for (const double yaw : {0.0, 2.0}) {
+        CAPTURE(yaw);
+        const Mat3 r = pose_rotation(yaw, 2.0 * kDeg, 30.0 * kDeg);
+        const double heeled = sideways(body, r);
+        const double body_fixed = sideways(fixed, r);
+        MESSAGE("sideways effective mass: upright " << upright << " kg, 30 deg heel " << heeled
+                                                    << " kg, body-fixed added mass "
+                                                    << body_fixed << " kg");
+        // Only the heeled section's own +40% sway term separates it from upright.
+        CHECK(heeled == doctest::Approx(body.mass + body.heel_scale[6][1] * body.added_mass(1, 1))
+                            .epsilon(1e-3));
+        CHECK(std::abs(heeled / upright - 1.0) < 0.07);
+        CHECK(body_fixed / upright > 1.4);
+    }
+}
+
+TEST_CASE("J/80 pure leeway at heel adds no trim moment") {
+    const sail::BodyProperties body =
+        MassModel::load(kBoatDir, MassConfiguration::sailing).body_properties();
+    sail::BodyProperties fixed = body;
+    fixed.heel_scale.clear();
+    // Ideal-fluid moment about the horizontal athwartships axis at 3 m/s and `leeway`. A trimmed
+    // hull has a real Munk trim moment from its trim angle, so leeway's share is the difference.
+    const auto trim_moment = [](const sail::BodyProperties& b, const Mat3& r, double leeway) {
+        const Vec3 forward = r.col(0);
+        const Vec3 heading = Vec3(forward.x(), forward.y(), 0.0).normalized();
+        const Vec3 port(-heading.y(), heading.x(), 0.0);
+        const Vec3 world = 3.0 * (std::cos(leeway) * heading + std::sin(leeway) * port);
+        Vec6 nu;
+        nu << r.transpose() * world, Vec3::Zero();
+        const Vec6 inertial =
+            sail::heel_force(b, r, nu) - sail::gyroscopic(b.generalised_mass(r), nu);
+        return athwartships(r).dot(inertial.tail<3>());
+    };
+    for (const double trim : {0.0, 1.5 * kDeg}) {
+        CAPTURE(trim);
+        const Mat3 r = pose_rotation(0.7, trim, 30.0 * kDeg);
+        const double heeled = trim_moment(body, r, 4.0 * kDeg) - trim_moment(body, r, 0.0);
+        const double body_fixed = trim_moment(fixed, r, 4.0 * kDeg) - trim_moment(fixed, r, 0.0);
+        MESSAGE("trim moment from 4 deg leeway at 30 deg heel: "
+                << heeled << " N*m, body-fixed added mass " << body_fixed << " N*m");
+        CHECK(std::abs(heeled) < 20.0);
+        CHECK(std::abs(body_fixed) > 1000.0);
+    }
+}
+
+TEST_CASE("J/80 undamped free roll conserves energy with heel-dependent added mass") {
+    const MassModel model = MassModel::load(kBoatDir, MassConfiguration::sailing);
+    const sail::BoatHydrostatics hydro = sail::load_boat_hydrostatics(kBoatDir);
+    sail::HydrostaticParams params = hydro.params(model);
+    // A point-volume correction has no potential that tracks its on-off switching.
+    params.corrections.clear();
+    const sail::BodyProperties body = model.body_properties();
+    const double g = params.gravity;
+
+    const auto energy = [&](const sail::BodyProperties& b, const State& s) {
+        Vec6 nu;
+        nu << s.linear_velocity, s.angular_velocity;
+        const sail::HydrostaticResult h =
+            sail::compute_hydrostatics(hydro.mesh, s, 0.0, params);
+        return 0.5 * nu.dot(b.generalised_mass(s.rotation()) * nu) + b.mass * g * s.position.z() -
+               params.density * g * h.volume * h.centre_of_buoyancy.z();
+    };
+    const sail::Equilibrium upright = sail::solve_equilibrium(hydro.mesh, params, body.mass);
+    sail::EquilibriumRequest request;
+    request.heel = 25.0 * kDeg;
+    const sail::Equilibrium released = sail::solve_equilibrium(hydro.mesh, params, body.mass, request);
+    REQUIRE(upright.converged);
+    REQUIRE(released.converged);
+
+    const auto run = [&](const sail::BodyProperties& b) {
+        sail::Simulation sim(b, released.pose);
+        sim.add_module(std::make_unique<sail::GravityModule>(b.mass, g));
+        sim.add_module(std::make_unique<sail::HydrostaticsModule>(hydro.mesh, params));
+        const double e0 = energy(b, sim.state());
+        const double swing = e0 - energy(b, upright.pose);
+        double worst = 0.0;
+        double peak_late = 0.0;
+        for (int i = 0; i < 60 * 200; ++i) {
+            sim.step();
+            worst = std::max(worst, std::abs(energy(b, sim.state()) - e0) / swing);
+            if (sim.time() > 50.0) {
+                peak_late = std::max(peak_late, std::abs(sail::heel_angle(sim.state().rotation())));
+            }
+        }
+        return std::pair{worst, peak_late};
+    };
+    sail::BodyProperties fixed = body;
+    fixed.heel_scale.clear();
+    const auto [heeled, heeled_peak] = run(body);
+    const auto [body_fixed, fixed_peak] = run(fixed);
+    MESSAGE("undamped roll from 25 deg over 60 s: energy error / roll energy "
+            << heeled << " (body-fixed added mass " << body_fixed << "), late peak heel "
+            << heeled_peak / kDeg << " deg (" << fixed_peak / kDeg << ")");
+    // The heel table adds an O(dt) drift of about 1% of the roll energy a minute, a damping ratio
+    // near 5e-5, against the body-fixed matrix's bounded 1% oscillation.
+    CHECK(heeled < 0.025);
+    CHECK(body_fixed < 0.015);
+    CHECK(heeled_peak / kDeg > 23.0);
 }
 
 TEST_CASE("boat data errors name the file and the problem") {

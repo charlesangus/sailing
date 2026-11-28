@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <numbers>
+#include <utility>
 #include <vector>
 
 #include "sail/gravity.hpp"
@@ -163,6 +165,115 @@ TEST_CASE("torque-free motion with added mass conserves kinetic energy and momen
     CHECK(worst_energy < 5e-3);
     CHECK(worst_linear < 5e-3);
     CHECK(worst_cross < 5e-3);
+}
+
+namespace {
+
+// Sway grows and heave and roll shrink with heel by factors of 3 to 5, as a heeled hull's sections
+// do.
+BodyProperties heeling_body() {
+    BodyProperties body;
+    body.mass = 1800.0;
+    body.inertia = Vec3(2000.0, 6000.0, 7000.0).asDiagonal();
+    body.added_mass.diagonal() << 90.0, 340.0, 5200.0, 500.0, 5700.0, 380.0;
+    constexpr int kSamples = 37;
+    for (int i = 0; i < kSamples; ++i) {
+        const double s = std::sin(std::numbers::pi * i / (kSamples - 1));
+        body.heel_scale.push_back((sail::Vec6() << 1.0, 1.0 + 2.0 * s * s, 1.0 - 0.7 * s * s,
+                                   1.0 - 0.8 * s * s, 1.0 - 0.5 * s * s, 1.0 + 4.0 * s * s)
+                                      .finished());
+    }
+    return body;
+}
+
+struct Drift {
+    double energy = 0.0;
+    double linear = 0.0;
+    double angular = 0.0;
+    double heel_travel = 0.0;
+};
+
+Drift heeling_drift(const Vec3& v, const Vec3& w, double seconds) {
+    const BodyProperties body = heeling_body();
+    State initial;
+    initial.orientation = sail::Quat(Eigen::AngleAxisd(0.4, Vec3::UnitZ()));
+    initial.linear_velocity = v;
+    initial.angular_velocity = w;
+    Simulation sim(body, initial);
+
+    // World momentum about the world origin: p_lin and p_ang + r x p_lin. Only the vertical part
+    // of the angular momentum is conserved, as M changes with any rotation but a yaw.
+    const auto momentum = [&] {
+        const State& s = sim.state();
+        sail::Vec6 nu;
+        nu << s.linear_velocity, s.angular_velocity;
+        const sail::Vec6 p = body.generalised_mass(s.rotation()) * nu;
+        const Vec3 lin = s.rotation() * p.head<3>();
+        return std::pair{lin, Vec3(s.rotation() * p.tail<3>() + s.position.cross(lin))};
+    };
+    const auto energy = [&] {
+        const State& s = sim.state();
+        sail::Vec6 nu;
+        nu << s.linear_velocity, s.angular_velocity;
+        return 0.5 * nu.dot(body.generalised_mass(s.rotation()) * nu);
+    };
+    const double e0 = energy();
+    const auto [lin0, ang0] = momentum();
+    Drift d;
+    double heel = sail::heel_angle(sim.state().rotation());
+    const int steps = static_cast<int>(std::llround(seconds / Simulation::kFixedDt));
+    for (int i = 0; i < steps; ++i) {
+        sim.step();
+        const auto [lin, ang] = momentum();
+        d.energy = std::max(d.energy, std::abs(energy() / e0 - 1.0));
+        if (lin0.norm() > 0.0) d.linear = std::max(d.linear, (lin - lin0).norm() / lin0.norm());
+        d.angular = std::max(d.angular, std::abs(ang.z() - ang0.z()) / ang0.norm());
+        const double next = sail::heel_angle(sim.state().rotation());
+        d.heel_travel += std::abs(std::remainder(next - heel, 2.0 * std::numbers::pi));
+        heel = next;
+    }
+    return d;
+}
+
+}  // namespace
+
+TEST_CASE("torque-free roll with heel-dependent added mass conserves energy and momentum") {
+    // Rolling through every heel. Pitch stays far from 90 deg, where heel is undefined.
+    const Drift spin = heeling_drift(Vec3::Zero(), Vec3(0.9, 0.02, 0.03), 60.0);
+    // With leeway and heave as well, briefly: a moving body in ideal fluid soon turns broadside
+    // by the Munk moment and pitches up through 90 deg.
+    const Drift moving = heeling_drift(Vec3(3.0, 0.3, -0.1), Vec3(0.9, 0.02, 0.03), 3.0);
+    MESSAGE("heel-dependent added mass: spin over 60 s, energy drift "
+            << spin.energy << ", world angular momentum drift " << spin.angular
+            << "; moving over 3 s, energy drift " << moving.energy << ", p_lin drift "
+            << moving.linear);
+    CHECK(spin.heel_travel > 10.0 * std::numbers::pi);
+    CHECK(spin.energy < 1e-9);
+    CHECK(spin.angular < 5e-3);
+    CHECK(moving.heel_travel > 2.0);
+    CHECK(moving.energy < 1e-9);
+    CHECK(moving.linear < 5e-3);
+}
+
+TEST_CASE("heel-dependent added mass keeps its heave term vertical") {
+    BodyProperties body;
+    body.mass = 1000.0;
+    body.added_mass.diagonal() << 50.0, 300.0, 5000.0, 400.0, 6000.0, 400.0;
+    body.heel_scale.assign(2, sail::Vec6::Ones());
+    const double heel = 0.5;
+    const sail::Mat3 r = (Eigen::AngleAxisd(1.1, Vec3::UnitZ()) *
+                          Eigen::AngleAxisd(0.05, Vec3::UnitY()) *
+                          Eigen::AngleAxisd(heel, Vec3::UnitX()))
+                             .toRotationMatrix();
+    REQUIRE(sail::heel_angle(r) == doctest::Approx(heel));
+    const sail::Mat6 m = body.generalised_mass(r);
+    const sail::Mat3 rx = Eigen::AngleAxisd(heel, Vec3::UnitX()).toRotationMatrix();
+    const sail::Mat3 linear = rx * m.topLeftCorner<3, 3>() * rx.transpose();
+    CHECK((linear - sail::Mat3(Vec3(1050.0, 1300.0, 6000.0).asDiagonal())).norm() < 1e-9);
+    CHECK((m - m.transpose()).norm() < 1e-9);
+
+    body.heel_scale.clear();
+    CHECK(body.generalised_mass(r) == body.generalised_mass());
 }
 
 TEST_CASE("intermediate-axis spin tumbles (Dzhanibekov effect)") {
