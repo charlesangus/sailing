@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
@@ -66,6 +67,9 @@ const char* resistance_model_name(sail::HullResistanceKind kind);
 std::unique_ptr<sail::BoatSim> load_boat_sim(const Options& options,
                                              const sail::BoatSimOptions& sim_options);
 
+// particulars.json `loa.value`, empty when absent.
+std::optional<double> read_loa(const std::filesystem::path& boat_dir);
+
 double deg(double rad);
 double rad(double deg);
 
@@ -78,5 +82,7 @@ int run_gz(const Args& args);
 int run_bench(const Args& args);
 int run_tow(const Args& args);
 int run_turn(const Args& args);
+int run_tack(const Args& args);
+int run_gybe(const Args& args);
 
 }  // namespace sailcli

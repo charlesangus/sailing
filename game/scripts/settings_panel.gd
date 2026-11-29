@@ -6,6 +6,9 @@ extends CanvasLayer
 ## node is also what closes the panel again, so it must keep polling.
 
 const MAX_WIND_KN := 30.0
+const MAX_GUST_KN := 6.0
+const MAX_SHIFT_DEG := 20.0
+const PRESETS_PATH := "res://data/wind/presets.json"
 
 @export var boat_path: NodePath
 @export var input_path: NodePath
@@ -14,11 +17,20 @@ var panel: PanelContainer
 var sections: VBoxContainer
 var tws_slider: HSlider
 var direction_slider: HSlider
+var gust_slider: HSlider
+var shift_slider: HSlider
+var preset_picker: OptionButton
+## On: the crew releases and trims the jib sheets through tacks and gybes (SailBoat.crew_auto_jib).
+var crew_auto_jib_toggle: CheckButton
+## Dictionaries with name, tws_kn, direction_deg, gust_sigma_kn, shift_sigma_deg, puff_scale_m.
+var presets: Array = []
 
 var _boat: Node
 var _input: Node
 var _tws_label: Label
 var _direction_label: Label
+var _gust_label: Label
+var _shift_label: Label
 var _section_bodies: Dictionary = {}
 
 
@@ -51,6 +63,7 @@ func _ready() -> void:
 	column.add_child(sections)
 
 	register_section("Wind", _build_wind_section())
+	register_section("Crew", _build_crew_section())
 	panel.visible = false
 
 
@@ -115,6 +128,14 @@ func section_titles() -> Array[String]:
 
 func _build_wind_section() -> Control:
 	var body := VBoxContainer.new()
+	presets = load_presets()
+	preset_picker = OptionButton.new()
+	preset_picker.focus_mode = Control.FOCUS_ALL
+	preset_picker.add_item("Custom")
+	for preset in presets:
+		preset_picker.add_item(preset["name"])
+	preset_picker.item_selected.connect(_on_preset_selected)
+	body.add_child(preset_picker)
 	_tws_label = Label.new()
 	body.add_child(_tws_label)
 	tws_slider = _slider(0.0, MAX_WIND_KN, 0.5)
@@ -125,8 +146,62 @@ func _build_wind_section() -> Control:
 	direction_slider = _slider(0.0, 359.0, 1.0)
 	direction_slider.value_changed.connect(_on_direction_changed)
 	body.add_child(direction_slider)
+	_gust_label = Label.new()
+	body.add_child(_gust_label)
+	gust_slider = _slider(0.0, MAX_GUST_KN, 0.1)
+	gust_slider.value_changed.connect(_on_gust_changed)
+	body.add_child(gust_slider)
+	_shift_label = Label.new()
+	body.add_child(_shift_label)
+	shift_slider = _slider(0.0, MAX_SHIFT_DEG, 0.5)
+	shift_slider.value_changed.connect(_on_shift_changed)
+	body.add_child(shift_slider)
 	_sync_from_boat()
 	return body
+
+
+func _build_crew_section() -> Control:
+	var body := VBoxContainer.new()
+	crew_auto_jib_toggle = CheckButton.new()
+	crew_auto_jib_toggle.text = "Crew tacks the jib"
+	crew_auto_jib_toggle.focus_mode = Control.FOCUS_ALL
+	crew_auto_jib_toggle.toggled.connect(_on_crew_auto_jib_toggled)
+	body.add_child(crew_auto_jib_toggle)
+	_sync_from_boat()
+	return body
+
+
+func _on_crew_auto_jib_toggled(on: bool) -> void:
+	if _boat != null:
+		_boat.crew_auto_jib = on
+
+
+static func load_presets(path: String = PRESETS_PATH) -> Array:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_error("SettingsPanel: cannot read " + path)
+		return []
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("presets"):
+		push_error("SettingsPanel: no presets in " + path)
+		return []
+	return parsed["presets"]
+
+
+## Applies preset index of `presets` to the boat and the sliders at once.
+func apply_preset(index: int) -> void:
+	if index < 0 or index >= presets.size():
+		return
+	var preset: Dictionary = presets[index]
+	if _boat != null:
+		_boat.wind_speed_kn = preset["tws_kn"]
+		_boat.wind_direction_deg = preset["direction_deg"]
+		_boat.gust_strength_kn = preset["gust_sigma_kn"]
+		_boat.shift_deg = preset["shift_sigma_deg"]
+		if preset.has("puff_scale_m"):
+			_boat.puff_scale_m = preset["puff_scale_m"]
+	preset_picker.select(index + 1)
+	_sync_from_boat()
 
 
 func _slider(lo: float, hi: float, step: float) -> HSlider:
@@ -145,21 +220,47 @@ func _sync_from_boat() -> void:
 		return
 	tws_slider.set_value_no_signal(_boat.wind_speed_kn)
 	direction_slider.set_value_no_signal(_boat.wind_direction_deg)
+	gust_slider.set_value_no_signal(_boat.gust_strength_kn)
+	shift_slider.set_value_no_signal(_boat.shift_deg)
+	if crew_auto_jib_toggle != null:
+		crew_auto_jib_toggle.set_pressed_no_signal(_boat.crew_auto_jib)
 	_update_labels()
 
 
 func _update_labels() -> void:
 	_tws_label.text = "True wind speed: %.1f kn" % tws_slider.value
 	_direction_label.text = "Wind from: %d deg" % int(direction_slider.value)
+	_gust_label.text = "Gust strength: %.1f kn" % gust_slider.value
+	_shift_label.text = "Wind shift: %.1f deg" % shift_slider.value
+
+
+func _on_preset_selected(item: int) -> void:
+	apply_preset(item - 1)
+
+
+func _on_gust_changed(value: float) -> void:
+	preset_picker.select(0)
+	if _boat != null:
+		_boat.gust_strength_kn = value
+	_update_labels()
+
+
+func _on_shift_changed(value: float) -> void:
+	preset_picker.select(0)
+	if _boat != null:
+		_boat.shift_deg = value
+	_update_labels()
 
 
 func _on_tws_changed(value: float) -> void:
+	preset_picker.select(0)
 	if _boat != null:
 		_boat.wind_speed_kn = value
 	_update_labels()
 
 
 func _on_direction_changed(value: float) -> void:
+	preset_picker.select(0)
 	if _boat != null:
 		_boat.wind_direction_deg = value
 	_update_labels()

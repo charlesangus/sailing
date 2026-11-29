@@ -1,0 +1,8 @@
+{
+  "presets": [
+    {"name": "Light", "tws_kn": 6.0, "direction_deg": 90.0, "gust_sigma_kn": 0.8, "shift_sigma_deg": 3.0, "puff_scale_m": 150.0},
+    {"name": "Medium", "tws_kn": 10.0, "direction_deg": 90.0, "gust_sigma_kn": 1.2, "shift_sigma_deg": 4.0, "puff_scale_m": 200.0},
+    {"name": "Fresh", "tws_kn": 16.0, "direction_deg": 90.0, "gust_sigma_kn": 2.0, "shift_sigma_deg": 5.0, "puff_scale_m": 250.0},
+    {"name": "Puffy offshore", "tws_kn": 12.0, "direction_deg": 90.0, "gust_sigma_kn": 3.0, "shift_sigma_deg": 10.0, "puff_scale_m": 200.0}
+  ]
+}

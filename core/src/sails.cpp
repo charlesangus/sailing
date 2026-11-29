@@ -281,8 +281,7 @@ SailSection SailCoefficients::section(double awa, double aoa, double high) const
             cl *= 1.0 - t * t;
         }
     } else {
-        const double x = (a - opt) / params_.stall_width;
-        const double w = 1.0 / (1.0 + x * x);
+        const double w = attached_weight(beta, wrapped);
         const double s = std::sin(a);
         const double c = std::cos(a);
         cl = w * env.cl + (1.0 - w) * params_.normal_force * s * c;
@@ -298,6 +297,35 @@ SailSection SailCoefficients::section(double awa, double aoa, double high) const
     out.backed = a > kTiny && ((wrapped < 0.0) != (awa < 0.0));
     return out;
 }
+
+double SailCoefficients::attached_weight(double awa, double aoa) const {
+    const double opt = optimum_aoa(awa);
+    const double a = std::abs(std::remainder(aoa, 2.0 * kPi));
+    if (a <= opt) return 1.0;
+    const double x = (a - opt) / params_.stall_width;
+    return 1.0 / (1.0 + x * x);
+}
+
+// Where the strip between fractions a and b up the luff sits in the sail triangle, which is
+// (1 - u) wide at luff fraction u: its area (of a triangle of area 1/2) and the centroid as
+// luff and foot weights, so that centre = tack + along * luff + across * (clew - tack).
+namespace {
+
+struct StripBand {
+    double area;
+    double along;
+    double across;
+};
+
+StripBand strip_band(double a, double b) {
+    const double area = 0.5 * ((1.0 - a) * (1.0 - a) - (1.0 - b) * (1.0 - b));
+    const double along = (0.5 * (b * b - a * a) - (b * b * b - a * a * a) / 3.0) / area;
+    const double across =
+        (std::pow(1.0 - a, 3) - std::pow(1.0 - b, 3)) / (6.0 * area);
+    return {area, along, across};
+}
+
+}  // namespace
 
 SailSetParams load_sail_set_params(const std::filesystem::path& boat_dir,
                                    const std::filesystem::path& sail_data_dir,
@@ -383,6 +411,8 @@ SailSet::SailSet(SailSetParams params, std::shared_ptr<const WindField> wind)
 void SailSet::reset() {
     trims_.assign(params_.sails.size(), SailTrim{});
     last_ = SailSetResult{};
+    lag_.assign(params_.sails.size(), {});
+    lag_valid_ = false;
     last_.sails.resize(params_.sails.size());
     place(rig_state(), last_.sails);
 }
@@ -452,6 +482,21 @@ void SailSet::place(const RigState& rig, std::vector<SailState>& states) const {
         const double twist = 1.0 - 0.406 * slack - 0.902 * slack * (1.0 - rig.fractionality);
         ce.z() = base + (ce.z() - base) * twist;
         st.centre_of_effort = ce;
+
+        // Every strip is offset by the roach shift the whole centre of effort carries, so the
+        // area-weighted mean of the strip centres is centre_of_effort before twist.
+        const Vec3 luff = s.head - s.tack;
+        const Vec3 foot = s.clew - s.tack;
+        const Vec3 roach_shift = luff * (s.roach / 3.0);
+        for (std::size_t k = 0; k < kSailStrips; ++k) {
+            const StripBand band = strip_band(static_cast<double>(k) / kSailStrips,
+                                              static_cast<double>(k + 1) / kSailStrips);
+            SailStrip& strip = st.strips[k];
+            strip.area_share = 2.0 * band.area;
+            Vec3 c = s.tack + (band.along * luff + band.across * foot + roach_shift) * trim.reef;
+            c.z() = base + (c.z() - base) * twist;
+            strip.centre_of_effort = c;
+        }
     }
 }
 
@@ -473,32 +518,43 @@ SailPlanCoefficients SailSet::combine(const RigState& rig, std::vector<SailState
         const SailTrim& trim = trims_[i];
         SailState& st = states[i];
         const SailCoefficients& c = *s.coefficients;
-        const double awa = st.wind.awa_sail;
-        const double beta = std::abs(awa);
-        const SailSection sec = trim.angle_of_attack
-                                    ? c.section(awa, *trim.angle_of_attack, s.high_coefficients)
-                                    : c.optimal(awa, s.high_coefficients);
-        const double bk = c.params().role == SailRole::headsail
-                              ? headsail_blanketing(beta, st.area, rig.foretriangle_area,
-                                                    params_.blanketing_scale)
-                              : 1.0;
-        const double weight = bk * st.area;
-        const double cl = trim.flat * s.lift_scale * sec.cl;
-        const double cd0 = s.parasitic_drag_scale * sec.cd;
-        st.blanketing = bk;
-        st.aoa = sec.aoa;
-        st.luffing = sec.luffing;
-        st.stalled = sec.stalled;
-        st.backed = sec.backed;
-        st.cl = cl;
-        st.cd_parasitic = cd0;
+        const double chord_awa = st.wind.awa_sail;
+        double bk_area = 0.0;
+        for (SailStrip& strip : st.strips) {
+            const double awa = strip.wind.awa_sail;
+            const double beta = std::abs(awa);
+            // The sheet fixes the chord, so a strip's angle of attack moves with its own wind.
+            const SailSection sec =
+                trim.angle_of_attack
+                    ? c.section(awa,
+                                *trim.angle_of_attack + std::remainder(awa - chord_awa, 2.0 * kPi),
+                                s.high_coefficients)
+                    : c.optimal(awa, s.high_coefficients);
+            const double bk = c.params().role == SailRole::headsail
+                                  ? headsail_blanketing(beta, st.area, rig.foretriangle_area,
+                                                        params_.blanketing_scale)
+                                  : 1.0;
+            const double strip_area = st.area * strip.area_share;
+            const double weight = bk * strip_area;
+            const double cl = trim.flat * s.lift_scale * sec.cl;
+            const double cd0 = s.parasitic_drag_scale * sec.cd;
+            bk_area += weight;
+            strip.blanketing = bk;
+            strip.aoa = sec.aoa;
+            strip.luffing = sec.luffing;
+            strip.stalled = sec.stalled;
+            strip.backed = sec.backed;
+            strip.cl = cl;
+            strip.cd_parasitic = cd0;
 
-        area += st.area;
-        weight_sum += weight;
-        beta_sum += beta * weight;
-        cl_sum += cl * weight;
-        cd0_sum += cd0 * weight;
-        quadratic += c.params().kp * cl * cl * weight;
+            area += strip_area;
+            weight_sum += weight;
+            beta_sum += beta * weight;
+            cl_sum += cl * weight;
+            cd0_sum += cd0 * weight;
+            quadratic += c.params().kp * cl * cl * weight;
+        }
+        st.blanketing = st.area > kTiny ? bk_area / st.area : 1.0;
     }
 
     if (!(area > kTiny)) {
@@ -506,6 +562,11 @@ SailPlanCoefficients SailSet::combine(const RigState& rig, std::vector<SailState
             st.cl = 0.0;
             st.cd = 0.0;
             st.cd_parasitic = 0.0;
+            for (SailStrip& strip : st.strips) {
+                strip.cl = 0.0;
+                strip.cd = 0.0;
+                strip.cd_parasitic = 0.0;
+            }
         }
         return plan;
     }
@@ -531,12 +592,26 @@ SailPlanCoefficients SailSet::combine(const RigState& rig, std::vector<SailState
         SailState& st = states[i];
         const double mult = fcdmult(flat);
         const double parasitic_scale = c.params().role == SailRole::headsail ? flat * mult : 1.0;
-        const double cl = st.cl;
-        const double cd = st.cd_parasitic * parasitic_scale +
-                          mult * (c.params().kp * cl * cl + cl * plan.cl * induced);
-        st.cl = st.blanketing * cl;
-        st.cd = st.blanketing * cd;
-        st.cd_parasitic = st.blanketing * st.cd_parasitic * parasitic_scale;
+        st.cl = 0.0;
+        st.cd = 0.0;
+        st.cd_parasitic = 0.0;
+        st.aoa = 0.0;
+        for (SailStrip& strip : st.strips) {
+            const double cl = strip.cl;
+            const double cd = strip.cd_parasitic * parasitic_scale +
+                              mult * (c.params().kp * cl * cl + cl * plan.cl * induced);
+            strip.cl = strip.blanketing * cl;
+            strip.cd = strip.blanketing * cd;
+            strip.cd_parasitic = strip.blanketing * strip.cd_parasitic * parasitic_scale;
+            st.cl += strip.area_share * strip.cl;
+            st.cd += strip.area_share * strip.cd;
+            st.cd_parasitic += strip.area_share * strip.cd_parasitic;
+            st.aoa += strip.area_share * strip.aoa;
+        }
+        const SailStrip& mid = st.strips[kSailStrips / 2];
+        st.luffing = mid.luffing;
+        st.stalled = mid.stalled;
+        st.backed = mid.backed;
         cd_sum += st.area * st.cd;
     }
     plan.cd = cd_sum / area;
@@ -547,8 +622,62 @@ SailPlanCoefficients SailSet::coefficients(double awa) const {
     std::vector<SailState> states = last_.sails;
     const RigState rig = rig_state();
     place(rig, states);
-    for (SailState& st : states) st.wind.awa_sail = awa;
+    for (SailState& st : states) {
+        st.wind.awa_sail = awa;
+        for (SailStrip& strip : st.strips) strip.wind.awa_sail = awa;
+    }
     return combine(rig, states);
+}
+
+void SailSet::apply_dynamics(double t) {
+    const double dt = lag_valid_ ? t - lag_time_ : 0.0;
+    if (lag_valid_ && dt < 0.0) lag_valid_ = false;
+    const bool snap = !lag_valid_;
+    for (std::size_t i = 0; i < last_.sails.size(); ++i) {
+        SailState& st = last_.sails[i];
+        const double reef = trims_[i].reef;
+        const double strip_height = params_.sails[i].luff * reef / kSailStrips;
+        st.cl = 0.0;
+        st.cd = 0.0;
+        for (std::size_t k = 0; k < kSailStrips; ++k) {
+            SailStrip& strip = st.strips[k];
+            StripLag& lag = lag_[i][k];
+            const double aws = strip.wind.aws_sail;
+            const double chord = strip_height > kTiny ? st.area * strip.area_share / strip_height
+                                                      : 0.0;
+            if (snap) {
+                lag.cl = strip.cl;
+                lag.cd = strip.cd;
+                lag.phase = 0.0;
+            } else if (dt > 0.0 && params_.lag_chords > 0.0 && chord > kTiny && aws > kMinSpeed) {
+                // The lag is the circulation's build-up in attached flow (Wagner); the separated
+                // flat-plate normal force a sail swung across the wind carries is set up within a
+                // chord or so of travel, so that share of the force follows at once.
+                const double w = params_.sails[i].coefficients->attached_weight(
+                    strip.wind.awa_sail, strip.aoa);
+                const double tau = w * params_.lag_chords * chord / aws;
+                const double a = tau > kTiny ? std::exp(-dt / tau) : 0.0;
+                lag.cl = strip.cl + (lag.cl - strip.cl) * a;
+                lag.cd = strip.cd + (lag.cd - strip.cd) * a;
+            } else if (dt > 0.0) {
+                lag.cl = strip.cl;
+                lag.cd = strip.cd;
+            }
+            if (dt > 0.0 && chord > kTiny) {
+                lag.phase = std::fmod(
+                    lag.phase + 2.0 * kPi * params_.flutter_strouhal * aws / chord * dt, 2.0 * kPi);
+            }
+            strip.cl = lag.cl;
+            strip.cd = lag.cd;
+            strip.flutter = strip.luffing ? 1.0 : 0.0;
+            strip.flutter_phase = lag.phase;
+            strip.cd += strip.flutter * params_.flutter_drag * 0.5 * (1.0 + std::sin(lag.phase));
+            st.cl += strip.area_share * strip.cl;
+            st.cd += strip.area_share * strip.cd;
+        }
+    }
+    lag_valid_ = true;
+    lag_time_ = t;
 }
 
 void SailSet::accumulate(const State& state, double t, Wrench& wrench) {
@@ -556,21 +685,33 @@ void SailSet::accumulate(const State& state, double t, Wrench& wrench) {
     place(rig, last_.sails);
     for (SailState& st : last_.sails) {
         st.wind = apparent_wind(state, st.centre_of_effort - params_.reference_point, *wind_, t);
+        for (SailStrip& strip : st.strips) {
+            strip.wind =
+                apparent_wind(state, strip.centre_of_effort - params_.reference_point, *wind_, t);
+        }
     }
     last_.plan = combine(rig, last_.sails);
+    apply_dynamics(t);
 
     last_.wrench.clear();
     for (SailState& st : last_.sails) {
         st.force.setZero();
-        const double speed = st.wind.aws_sail;
-        if (speed > kMinSpeed && st.area > 0.0) {
-            const double wx = st.wind.body.x() / speed;
-            const double wy = st.wind.body.y() / speed;
-            const double load = 0.5 * params_.air_density * speed * speed * st.area;
-            st.force = load * (st.cl * Vec3(wy, -wx, 0.0) + st.cd * Vec3(wx, wy, 0.0));
+        for (SailStrip& strip : st.strips) {
+            strip.force.setZero();
+            const double speed = strip.wind.aws_sail;
+            const double area = st.area * strip.area_share;
+            if (speed > kMinSpeed && area > 0.0) {
+                const double wx = strip.wind.body.x() / speed;
+                const double wy = strip.wind.body.y() / speed;
+                const double load = 0.5 * params_.air_density * speed * speed * area;
+                strip.force =
+                    load * (strip.cl * Vec3(wy, -wx, 0.0) + strip.cd * Vec3(wx, wy, 0.0));
+            }
+            st.force += strip.force;
+            last_.wrench.moment +=
+                (strip.centre_of_effort - params_.reference_point).cross(strip.force);
         }
         last_.wrench.force += st.force;
-        last_.wrench.moment += (st.centre_of_effort - params_.reference_point).cross(st.force);
     }
     wrench += last_.wrench;
 }

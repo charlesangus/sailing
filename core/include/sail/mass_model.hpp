@@ -2,8 +2,10 @@
 
 #include <filesystem>
 #include <span>
+#include <vector>
 
 #include "sail/boat_data.hpp"
+#include "sail/mesh.hpp"
 #include "sail/rigid_body.hpp"
 
 namespace sail {
@@ -33,21 +35,22 @@ MassProperties combine(std::span<const MassItem> items);
 // length L = length_factor * LWL (default Cp * LWL), with pitch and yaw from heave and sway times
 // L^2/12. Rotational terms are about the waterline centre, not the CG, and leave out the keel.
 //
-// The matrix is constant in the body frame: it does not follow heel, draft, trim or waves. It is
-// kept constant because the implicit-midpoint integrator conserves energy only with constant M; a
-// pose-dependent M needs momentum carried across each update plus the 0.5 nu^T dM/dq nu force, or
-// it injects or removes energy, and constant infinite-frequency added mass is also what Cummins
-// time-domain seakeeping uses. Two errors follow:
-// - The flat upright section's heave term rotates with the hull. At heel phi the world-horizontal
-//   term is cos^2 * sway + sin^2 * heave, far above the heeled section's own value when
-//   heave is much larger than sway, and the rotated heave term gives a spurious Munk pitch moment
-//   (Z_w - X_u) u w from leeway.
-// - The heeled section shape changes the horizontal, vertical and roll terms, which the upright
-//   half-ellipse does not follow.
-// Beyond about 60 deg heel and inverted the half-ellipse strip model does not describe the
-// immersed body at all, and an emerging hull keeps its full added mass.
+// This is the upright matrix. heel_added_mass_scale gives its heel dependence, which
+// BodyProperties applies in the heel frame. Beyond about 60 deg heel and inverted the half-ellipse
+// strip model does not describe the immersed body at all, and an emerging hull keeps its full
+// added mass.
 Mat6 strip_added_mass(const HullDims& hull, const AddedMassCoefficients& coeffs, double density,
                       double rigid_mass);
+
+// Multipliers on strip_added_mass's diagonal at heel i * pi / (samples - 1), i in [0, samples),
+// for BodyProperties::heel_scale. `canoe` is the closed canoe-body mesh in the hull frame. At each
+// heel the waterline is lowered or raised, at zero trim, to keep the immersed volume below z = 0
+// upright; each of `stations` equally spaced sections is then replaced by the half-ellipse with its
+// immersed area and waterline breadth (half-breadth b, depth T), and the per-metre sway T^2, heave
+// b^2, roll (b^2 - T^2)^2, pitch b^2 x^2 and yaw T^2 x^2 summed along x, divided by their upright
+// sums. Surge stays 1. Throws std::invalid_argument for an empty mesh, fewer than 2 samples or
+// stations below 1, or no volume below z = 0.
+std::vector<Vec6> heel_added_mass_scale(const TriMesh& canoe, int samples = 37, int stations = 100);
 
 enum class MassConfiguration {
     // Certificate measurement trim: in-displacement items only, no crew.
@@ -62,6 +65,8 @@ enum class MassConfiguration {
 // measurement-trim displacement.
 class MassModel {
 public:
+    // Builds the heel table from the directory's hull_physics.obj; without that file the added
+    // mass stays fixed in the body frame.
     explicit MassModel(BoatData data,
                        MassConfiguration configuration = MassConfiguration::measurement_trim);
 
@@ -87,7 +92,9 @@ public:
     // Hull frame; pass as HydrostaticParams::reference_point.
     const Vec3& cg() const { return total_.cg; }
     const Mat3& inertia() const { return total_.inertia; }
+    // Upright.
     Mat6 added_mass() const;
+    const std::vector<Vec6>& heel_scale() const { return heel_scale_; }
     // Mass, inertia about the CG and added mass, for the integrator.
     BodyProperties body_properties() const;
 
@@ -100,6 +107,7 @@ private:
     MassConfiguration configuration_;
     MassItem crew_;
     MassProperties total_;
+    std::vector<Vec6> heel_scale_;
 };
 
 }  // namespace sail

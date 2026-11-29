@@ -289,6 +289,168 @@ TEST_CASE("under-trim past the knee collapses the lift to zero at the luff; over
     }
 }
 
+TEST_CASE("sail strips: area shares and centres rebuild the sail's centre of effort") {
+    SailSet sails(j80_params(), wind(10.0, 90.0));
+    for (std::size_t i = 0; i < sails.size(); ++i) {
+        CAPTURE(sails.params().sails[i].name);
+        const auto& st = sails.last_result().sails[i];
+        double share = 0.0;
+        Vec3 mean = Vec3::Zero();
+        for (const auto& strip : st.strips) {
+            share += strip.area_share;
+            mean += strip.area_share * strip.centre_of_effort;
+        }
+        CHECK(share == doctest::Approx(1.0));
+        CHECK(st.strips[0].area_share == doctest::Approx(5.0 / 9.0));
+        CHECK(st.strips[1].area_share == doctest::Approx(3.0 / 9.0));
+        CHECK(st.strips[2].area_share == doctest::Approx(1.0 / 9.0));
+        CHECK((mean - st.centre_of_effort).norm() < 1e-9);
+        CHECK(st.strips[0].centre_of_effort.z() < st.strips[1].centre_of_effort.z());
+        CHECK(st.strips[1].centre_of_effort.z() < st.strips[2].centre_of_effort.z());
+    }
+}
+
+TEST_CASE("sail strips: wind gradient gives speed and twist up the sail") {
+    const SailSetParams p = j80_params();
+    const double tws = 10.0 * kKnot;
+    SailSet sails(p, std::make_shared<sail::LogProfileWind>(tws, 90.0 + 90.0));
+    State state = sailing(6.0);
+    state.position.z() = p.reference_point.z();
+    Wrench w;
+    sails.accumulate(state, 0.0, w);
+    for (const auto& st : sails.last_result().sails) {
+        const double z0 = 0.005;
+        for (std::size_t k = 0; k < sail::kSailStrips; ++k) {
+            const double z = st.strips[k].centre_of_effort.z();
+            REQUIRE(z > 1.0);
+            // The wind is abeam, so the true wind speed shows in the body y component, and the
+            // boat's own speed does not.
+            const double expected = tws * std::log(z / z0) / std::log(10.0 / z0);
+            CHECK(std::abs(st.strips[k].wind.body.y()) == doctest::Approx(expected).epsilon(0.01));
+        }
+        CHECK(st.strips[1].wind.aws > st.strips[0].wind.aws);
+        CHECK(st.strips[2].wind.aws > st.strips[1].wind.aws);
+        CHECK(st.strips[1].wind.awa_sail > st.strips[0].wind.awa_sail);
+        CHECK(st.strips[2].wind.awa_sail > st.strips[1].wind.awa_sail);
+    }
+}
+
+TEST_CASE("sail strips: in a height-independent wind they sum to the single-strip force") {
+    SailSet sails(j80_params(), wind(10.0, 60.0));
+    Wrench w;
+    sails.accumulate(sailing(6.0), 0.0, w);
+    for (const auto& st : sails.last_result().sails) {
+        const double speed = st.wind.aws_sail;
+        REQUIRE(speed > 1.0);
+        const double wx = st.wind.body.x() / speed;
+        const double wy = st.wind.body.y() / speed;
+        const double load = 0.5 * 1.225 * speed * speed * st.area;
+        const Vec3 single = load * (st.cl * Vec3(wy, -wx, 0.0) + st.cd * Vec3(wx, wy, 0.0));
+        CHECK((st.force - single).norm() < 0.01 * single.norm());
+    }
+}
+
+SailSetParams no_lag_params() {
+    SailSetParams p = j80_params();
+    p.lag_chords = 0.0;
+    return p;
+}
+
+double strip_tau(const SailSet& sails, std::size_t i, std::size_t k) {
+    const auto& st = sails.last_result().sails[i];
+    const double height = sails.params().sails[i].luff * sails.trim(i).reef / sail::kSailStrips;
+    const double chord = st.area * st.strips[k].area_share / height;
+    return sails.params().lag_chords * chord / st.strips[k].wind.aws_sail;
+}
+
+TEST_CASE("sail lag: an angle-of-attack step reaches 63% of the new Cl after tau") {
+    const auto w = wind(10.0, 60.0);
+    SailSet lagged(j80_params(), w);
+    SailSet steady(no_lag_params(), w);
+    const std::size_t m = lagged.index("main");
+    const State s = sailing(6.0);
+    Wrench wr;
+
+    lagged.set_trim(m, SailTrim{1.0, 1.0, 20.0 * kDeg});
+    steady.set_trim(m, SailTrim{1.0, 1.0, 20.0 * kDeg});
+    lagged.accumulate(s, 0.0, wr);
+    const double cl0 = lagged.last_result().sails[m].strips[1].cl;
+    steady.set_trim(m, SailTrim{1.0, 1.0, 12.0 * kDeg});
+    steady.accumulate(s, 0.0, wr);
+    const double cl1 = steady.last_result().sails[m].strips[1].cl;
+    REQUIRE(std::abs(cl1 - cl0) > 0.05);
+
+    lagged.set_trim(m, SailTrim{1.0, 1.0, 12.0 * kDeg});
+    const double tau = strip_tau(lagged, m, 1);
+    REQUIRE(tau > 0.01);
+    const int n = static_cast<int>(std::lround(tau / 0.005));
+    for (int i = 1; i <= n; ++i) lagged.accumulate(s, 0.005 * i, wr);
+    const double cl = lagged.last_result().sails[m].strips[1].cl;
+    const double expected = cl0 + (1.0 - std::exp(-0.005 * n / tau)) * (cl1 - cl0);
+    CHECK(cl == doctest::Approx(expected).epsilon(0.01));
+    CHECK(std::abs((cl - cl0) / (cl1 - cl0) - 0.632) < 0.03);
+}
+
+TEST_CASE("sail lag: constant inflow settles on the no-lag result, and the start is steady") {
+    const auto w = wind(10.0, 60.0);
+    SailSet lagged(j80_params(), w);
+    SailSet steady(no_lag_params(), w);
+    const State s = sailing(6.0);
+    Wrench wr;
+    steady.accumulate(s, 0.0, wr);
+    lagged.accumulate(s, 0.0, wr);
+    for (std::size_t i = 0; i < lagged.size(); ++i) {
+        for (std::size_t k = 0; k < sail::kSailStrips; ++k) {
+            CHECK(lagged.last_result().sails[i].strips[k].cl ==
+                  steady.last_result().sails[i].strips[k].cl);
+        }
+    }
+    for (int i = 1; i <= 2000; ++i) lagged.accumulate(s, 0.005 * i, wr);
+    steady.accumulate(s, 10.0, wr);
+    for (std::size_t i = 0; i < lagged.size(); ++i) {
+        CHECK((lagged.last_result().sails[i].force - steady.last_result().sails[i].force).norm() <
+              1e-6 * steady.last_result().sails[i].force.norm());
+    }
+
+    lagged.set_trim(lagged.index("main"), SailTrim{1.0, 1.0, 12.0 * kDeg});
+    lagged.accumulate(s, 10.005, wr);
+    lagged.reset();
+    lagged.set_trim(lagged.index("main"), SailTrim{1.0, 1.0, 12.0 * kDeg});
+    steady.set_trim(steady.index("main"), SailTrim{1.0, 1.0, 12.0 * kDeg});
+    lagged.accumulate(s, 0.0, wr);
+    steady.accumulate(s, 0.0, wr);
+    const std::size_t m = lagged.index("main");
+    CHECK(lagged.last_result().sails[m].strips[1].cl == steady.last_result().sails[m].strips[1].cl);
+}
+
+TEST_CASE("sail flutter: only while luffing, with a phase that advances") {
+    SailSet sails(j80_params(), wind(10.0, 60.0));
+    const std::size_t m = sails.index("main");
+    const State s = sailing(6.0);
+    Wrench wr;
+    sails.accumulate(s, 0.0, wr);
+    for (const auto& strip : sails.last_result().sails[m].strips) {
+        CHECK(strip.flutter == 0.0);
+    }
+
+    sails.set_trim(m, SailTrim{1.0, 1.0, 1.0 * kDeg});
+    double last_phase = -1.0;
+    int changes = 0;
+    for (int i = 1; i <= 200; ++i) {
+        sails.accumulate(s, 0.005 * i, wr);
+        const auto& strip = sails.last_result().sails[m].strips[1];
+        REQUIRE(strip.luffing);
+        CHECK(strip.flutter == 1.0);
+        if (strip.flutter_phase != last_phase) ++changes;
+        last_phase = strip.flutter_phase;
+    }
+    CHECK(changes > 100);
+
+    sails.set_trim(m, SailTrim{1.0, 1.0, 20.0 * kDeg});
+    sails.accumulate(s, 1.2, wr);
+    CHECK(sails.last_result().sails[m].strips[1].flutter == 0.0);
+}
+
 TEST_CASE("J/80 sail forces at TWS 10 kn" * doctest::description("report")) {
     for (const auto& [twa, boat] : {std::pair{45.0, 5.92}, std::pair{90.0, 6.27}}) {
         SailSet sails(j80_params(), wind(10.0, twa));

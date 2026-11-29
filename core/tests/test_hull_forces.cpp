@@ -294,7 +294,8 @@ TEST_CASE("the Munk correction cancels the fraction f of the integrator's Munk y
             Wrench base;
             uncorrected.accumulate(s, 0.0, base);
             CHECK(w.moment.z() - base.moment.z() == doctest::Approx(correction));
-            CHECK((w.force - base.force).norm() == 0.0);
+            const Vec3 partner(-correction * r / v.x(), 0.0, 0.0);
+            CHECK((w.force - base.force - partner).norm() <= 1e-9 * (1.0 + partner.norm()));
         }
     }
 }
@@ -368,4 +369,62 @@ TEST_CASE("the heel yaw moment bears the bow to windward with dynamic pressure a
 
     hull.apply(moving(Vec3(3.0, 0.0, 0.0)));
     CHECK(hull.module.last_result().heel_yaw == 0.0);
+}
+
+TEST_CASE("the heel-yaw and Munk moments with their surge partners do no work while turning") {
+    Hull hull;
+    HullForceParams without = hull.params;
+    without.heel_yaw_coefficient = 0.0;
+    without.munk_correction_fraction = 0.0;
+    HullForceModule bare(hull.resistance, without);
+
+    for (const double heel : {25.0, -15.0}) {
+        for (const Vec3& v : {Vec3(3.0, 0.2, 0.0), Vec3(1.2, -0.4, 0.0), Vec3(0.05, 0.3, 0.0),
+                              Vec3(-1.0, 0.25, 0.0), Vec3(0.0, 0.0, 0.0)}) {
+            for (const Vec3& w : {Vec3(0.0, 0.0, 0.3), Vec3(0.0, 0.0, -0.45),
+                                  Vec3(0.1, 0.0, -0.2)}) {
+                CAPTURE(heel);
+                CAPTURE(v.transpose());
+                CAPTURE(w.transpose());
+                State s = moving(v, sail::heel_trim_orientation(heel * kDeg, 0.0));
+                s.angular_velocity = w;
+                const Wrench with = hull.apply(s);
+                Wrench base;
+                bare.accumulate(s, 0.0, base);
+                REQUIRE(finite(with));
+                const Vec3 df = with.force - base.force;
+                const Vec3 dm = with.moment - base.moment;
+                const HullForceResult& r = hull.module.last_result();
+                const double moment_power =
+                    std::abs((r.heel_yaw + r.munk_correction) * w.z());
+                CHECK(std::abs(df.dot(v) + dm.dot(w)) <= 1e-9 * (1.0 + moment_power));
+                if (v.x() != 0.0 && w.z() != 0.0) CHECK(r.heel_yaw_surge != 0.0);
+            }
+        }
+    }
+}
+
+TEST_CASE("with no yaw rate the surge partners vanish and the wrench keeps the bare moments") {
+    Hull hull;
+    HullForceParams without = hull.params;
+    without.heel_yaw_coefficient = 0.0;
+    without.munk_correction_fraction = 0.0;
+    HullForceModule bare(hull.resistance, without);
+
+    for (const Vec3& v : {Vec3(3.0, 0.2, 0.0), Vec3(-1.0, 0.25, 0.0)}) {
+        CAPTURE(v.transpose());
+        State s = moving(v, sail::heel_trim_orientation(20.0 * kDeg, 0.0));
+        s.angular_velocity = Vec3(0.05, 0.0, 0.0);
+        const Wrench with = hull.apply(s);
+        Wrench base;
+        bare.accumulate(s, 0.0, base);
+        const HullForceResult& r = hull.module.last_result();
+        CHECK(r.heel_yaw_surge == 0.0);
+        CHECK(r.munk_surge == 0.0);
+        CHECK(r.heel_yaw != 0.0);
+        CHECK(r.munk_correction != 0.0);
+        CHECK((with.force - base.force).norm() == 0.0);
+        CHECK(with.moment.z() - base.moment.z() ==
+              doctest::Approx(r.heel_yaw + r.munk_correction));
+    }
 }

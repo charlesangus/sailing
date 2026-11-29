@@ -105,6 +105,11 @@ public:
     CrewController& crew() { return crew_; }
     const CrewController& crew() const { return crew_; }
 
+    const JibCrew& jib_crew() const { return jib_crew_; }
+    // Sets the jib crew's mode, with the sheet controller's jib backing on in any mode but off.
+    // Takes effect at the next step_crew(); reset() puts it back to off.
+    void set_jib_crew_mode(JibCrewMode mode);
+
     const std::shared_ptr<const WindField>& wind() const { return wind_; }
     // Gives `wind` to the sails, sheets and windage and to step_crew(dt). Throws
     // std::invalid_argument on a null wind.
@@ -136,9 +141,11 @@ public:
 
     // Steps the crew controller by dt for the running Simulation's heel and the apparent wind in
     // `wind` at rig_point(), then calls update_crew() if the crew moved at least
-    // CrewParams::update_min_move since the last update or changed posture. Call once per
-    // Simulation::step(), before it, with dt = Simulation::kFixedDt. Throws std::logic_error before
-    // start().
+    // CrewParams::update_min_move since the last update or changed posture. With aero on it also
+    // steps the jib crew for the AWA there, in the mast-normal plane the sheets trim in, and gives
+    // the sheet controller the jib sheets the crew leaves, so sheets().controls() holds the jib
+    // sheets in force. Call once per Simulation::step(), before it, with
+    // dt = Simulation::kFixedDt. Throws std::logic_error before start().
     const CrewPosition& step_crew(double dt, const WindField& wind);
     // The same in the boat's own wind.
     const CrewPosition& step_crew(double dt) { return step_crew(dt, *wind_); }
@@ -149,11 +156,11 @@ public:
     Vec3 rig_point() const;
 
     // Back to the state a fresh load leaves, apart from crew listeners and the bathymetry: no
-    // Simulation, the crew controller and the crew mass on the centreline with the mass properties
-    // and every module's CG reference following, default controls, the sheet controller reset with
-    // the reef out, the sail set reset, the rudder centred with its time base cleared, zero thrust,
-    // aero on and a calm wind. A run that starts from here depends only on its own inputs, not on
-    // earlier runs.
+    // Simulation, the jib crew off and reset, the crew controller and the crew mass on the
+    // centreline with the mass properties and every module's CG reference following, default
+    // controls, the sheet controller reset with the reef out, the sail set reset, the rudder
+    // centred with its time base cleared, zero thrust, aero on and a calm wind. A run that starts
+    // from here depends only on its own inputs, not on earlier runs.
     void reset();
 
     // One fixed step: step_crew(Simulation::kFixedDt), then Simulation::step(). Throws
@@ -177,12 +184,13 @@ public:
     // hydrostatics, damping, hull, keel, rudder, thrust, the grounding when there is a bathymetry,
     // and with aero on the sails and the windage. The crew goes back to the centreline, or to
     // lateral position `crew_y` (clamped to the hiking range), the crew controller is reset there,
-    // and the sheet controller is reset with the reef at its control's value. Extra modules may be
-    // added to the returned Simulation.
+    // the jib crew is reset and the sheet controller is reset with the reef at its control's value.
+    // Extra modules may be added to the returned Simulation.
     Simulation& start(const State& initial);
     Simulation& start(const State& initial, double crew_y);
     // Throws std::logic_error before start().
     Simulation& simulation();
+    bool started() const { return sim_.has_value(); }
 
 private:
     // Everything update_crew() does except the Simulation; returns the CG shift.
@@ -206,6 +214,7 @@ private:
     WindageModule windage_;
     bool aero_ = true;
     CrewController crew_;
+    JibCrew jib_crew_;
     Vec3 pushed_crew_;
     CrewPosture pushed_posture_ = CrewPosture::sitting;
     std::vector<CrewListener> crew_listeners_;

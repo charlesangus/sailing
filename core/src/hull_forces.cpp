@@ -156,15 +156,27 @@ void HullForceModule::accumulate(const State& state, double t, Wrench& wrench) {
     r.damping_force = rot.transpose() * (damping_force(params_.sway, r.u_lat) * y_h);
     r.damping_moment = Vec3(0.0, 0.0, damping_force(params_.yaw, state.angular_velocity.z()));
 
-    // The integrator's velocities, so that this is exactly -f times its Munk yaw moment.
+    // The integrator's velocities, so that upright this is exactly -f times its Munk yaw moment.
     r.munk_correction = blend * params_.munk_correction_fraction *
                         (params_.added_mass_sway - params_.added_mass_surge) *
                         state.linear_velocity.x() * state.linear_velocity.y();
 
+    // Each yaw moment N gets the surge partner X = -N r / u that a lift-type couple across the
+    // inflow carries, so that X u + N r = 0: in still water neither can feed the boat energy while
+    // it turns. N holds a factor u, so X stays finite through u = 0. The heel-yaw partner acts at
+    // the CLR along the horizontal heading, where u_ax is measured, and the Munk partner along
+    // body x at the reference point, where the integrator's u is. u_ax leaves out the CLR's
+    // velocity from roll and pitch rate, so while the hull rolls or pitches the heel-yaw pair
+    // does a small residual work; dividing N by the full velocity would not stay finite at 0.
     r.heel_yaw = params_.heel_yaw_coefficient * r.u_ax * std::abs(r.u_ax) * std::sin(r.heel);
+    r.heel_yaw_surge = -params_.heel_yaw_coefficient * std::abs(r.u_ax) * std::sin(r.heel) *
+                       state.angular_velocity.z();
+    r.munk_surge = -blend * params_.munk_correction_fraction *
+                   (params_.added_mass_sway - params_.added_mass_surge) *
+                   state.linear_velocity.y() * state.angular_velocity.z();
 
-    const Vec3 force = hydro_body + r.damping_force;
-    r.wrench.force = force;
+    const Vec3 force = hydro_body + r.damping_force + r.heel_yaw_surge * (rot.transpose() * x_h);
+    r.wrench.force = force + Vec3(r.munk_surge, 0.0, 0.0);
     r.wrench.moment = arm.cross(force) + r.damping_moment +
                       Vec3(0.0, 0.0, r.munk_correction + r.heel_yaw);
     wrench += r.wrench;

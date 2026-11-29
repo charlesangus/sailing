@@ -6,11 +6,13 @@
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/variant/basis.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
 #include <sail/boat_sim.hpp>
 #include <sail/controls.hpp>
+#include <sail/gusts.hpp>
 
 namespace sailgd {
 
@@ -41,6 +43,24 @@ public:
     double get_wind_speed_kn() const;
     void set_wind_direction_deg(double from_deg);
     double get_wind_direction_deg() const { return wind_from_deg_; }
+    // Standard deviation of the gust speed perturbation, knots, and of the wind shift, degrees.
+    void set_gust_strength_kn(double knots);
+    double get_gust_strength_kn() const { return gust_params_.sigma_speed_kn; }
+    void set_shift_deg(double degrees);
+    double get_shift_deg() const { return gust_params_.sigma_dir_deg; }
+    void set_puff_scale_m(double metres);
+    double get_puff_scale_m() const { return gust_params_.puff_scale_m; }
+
+    // Ratio of the gusty to the mean 10 m wind speed on an n x n grid of cell centres covering a
+    // square of side size_m around a Godot-frame point, at the sim's time. Row-major in core
+    // order: x east fastest, row 0 the southern edge (the largest Godot z). Empty on bad input.
+    godot::PackedFloat32Array get_gust_grid(const godot::Vector3& centre, double size_m,
+                                            int n) const;
+
+    // True: the crew releases and trims the jib sheets through a tack or gybe. False: the player
+    // does, and the jib backs until the old sheet is released. The crew moves across either way.
+    void set_crew_auto_jib(bool on);
+    bool get_crew_auto_jib() const { return crew_auto_jib_; }
 
     void set_tiller(double v);
     double get_tiller() const { return controls_.tiller; }
@@ -90,7 +110,10 @@ private:
     void restart_in_place();
     godot::Dictionary build_state() const;
     void apply_wind();
+    // s, the simulation's time, or 0 with no boat or before it has started.
+    double sim_time() const;
     void apply_controls(const sail::Controls& controls);
+    void apply_jib_crew_mode();
     void update_transform();
     int timed_advance(double seconds);
     void fail(const char* what, const char* detail);
@@ -102,9 +125,12 @@ private:
     std::shared_ptr<const sail::Bathymetry> bathymetry_;
     std::unique_ptr<sail::BoatSim> boat_;
     std::shared_ptr<const sail::WindField> wind_;
+    std::shared_ptr<const sail::GustWind> gust_;
+    sail::GustParams gust_params_;
     double wind_speed_mps_ = 0.0;
     double wind_from_deg_ = 0.0;
     sail::Controls controls_;
+    bool crew_auto_jib_ = true;
     std::optional<std::size_t> main_index_;
     std::optional<std::size_t> jib_index_;
     godot::String last_error_;

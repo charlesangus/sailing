@@ -21,6 +21,15 @@ uniform vec3 deep_color : source_color = vec3(0.01, 0.07, 0.15);
 uniform vec3 sky_horizon : source_color = vec3(0.64, 0.75, 0.86);
 uniform vec3 sky_zenith : source_color = vec3(0.22, 0.43, 0.75);
 
+// Ratio of gusty to mean wind speed (red), baked by PuffTexture. xy = world x, z of its min
+// corner; zw = its extent in metres. Neutral (1) when unset and outside the rect.
+uniform sampler2D puff_tex : hint_default_white, filter_linear, repeat_disable;
+uniform vec4 puff_rect = vec4(0.0, 0.0, 1.0, 1.0);
+uniform float puff_edge_fade = 0.1;
+uniform float puff_ripple_gain = 1.5;
+uniform float puff_darken = 0.6;
+uniform float puff_roughness_gain = 0.5;
+
 varying vec2 world_xz;
 
 void vertex() {
@@ -28,11 +37,16 @@ void vertex() {
 }
 
 void fragment() {
+	vec2 puff_uv = (world_xz - puff_rect.xy) / puff_rect.zw;
+	vec2 edge = min(puff_uv, 1.0 - puff_uv);
+	float inside_puff = smoothstep(0.0, puff_edge_fade, min(edge.x, edge.y));
+	float puff = clamp(texture(puff_tex, puff_uv).r - 1.0, -0.5, 0.5) * inside_puff;
+
 	vec2 uv_a = world_xz * scale_a + TIME * scroll_a;
 	vec2 uv_b = world_xz * scale_b + TIME * scroll_b;
 	vec2 slope = (texture(normal_a, uv_a).xy * 2.0 - 1.0) + (texture(normal_b, uv_b).xy * 2.0 - 1.0);
 	float fade = 1.0 - clamp(length(VERTEX) / ripple_fade_m, 0.0, 1.0);
-	slope *= normal_strength * fade;
+	slope *= normal_strength * fade * (1.0 + puff_ripple_gain * puff);
 	NORMAL_MAP = normalize(vec3(slope, 1.0)) * 0.5 + 0.5;
 
 	// Plane normal is +Y in world space, so the perturbed world normal is built directly.
@@ -50,9 +64,10 @@ void fragment() {
 	vec3 refl = reflect(-view_world, world_normal);
 	vec3 sky = mix(sky_horizon, sky_zenith, pow(clamp(refl.y, 0.0, 1.0), 0.5));
 
-	ALBEDO = body * (1.0 - fresnel);
+	// Stronger wind darkens and roughens the surface, a lull lightens and smooths it.
+	ALBEDO = body * (1.0 - fresnel) * (1.0 - puff_darken * puff);
 	EMISSION = sky * fresnel;
-	ROUGHNESS = 0.06;
+	ROUGHNESS = clamp(0.06 * (1.0 + puff_roughness_gain * 10.0 * puff), 0.02, 0.5);
 	SPECULAR = 0.6;
 	METALLIC = 0.0;
 }

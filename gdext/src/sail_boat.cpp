@@ -146,9 +146,17 @@ void SailBoat::restart_in_place() {
     reset_boat(get_position(), heading, 0.0);
 }
 
+double SailBoat::sim_time() const {
+    return boat_ && boat_->started() ? boat_->simulation().time() : 0.0;
+}
+
 void SailBoat::apply_wind() {
     guarded("set wind", [&] {
-        wind_ = std::make_shared<const sail::LogProfileWind>(wind_speed_mps_, wind_from_deg_);
+        auto base = std::make_shared<const sail::LogProfileWind>(wind_speed_mps_, wind_from_deg_);
+        auto gust = std::make_shared<sail::GustWind>(std::move(base), gust_params_);
+        if (gust_) gust->continue_advection(*gust_, sim_time());
+        gust_ = std::move(gust);
+        wind_ = gust_;
         if (boat_) boat_->set_wind(wind_);
     });
     state_stale_ = true;
@@ -174,10 +182,67 @@ void SailBoat::set_wind_direction_deg(double from_deg) {
     apply_wind();
 }
 
+void SailBoat::set_gust_strength_kn(double knots) {
+    if (!std::isfinite(knots) || knots < 0.0) {
+        godot::UtilityFunctions::push_error("SailBoat: gust strength must be finite and >= 0 kn");
+        return;
+    }
+    gust_params_.sigma_speed_kn = knots;
+    apply_wind();
+}
+
+void SailBoat::set_shift_deg(double degrees) {
+    if (!std::isfinite(degrees) || degrees < 0.0) {
+        godot::UtilityFunctions::push_error("SailBoat: wind shift must be finite and >= 0 deg");
+        return;
+    }
+    gust_params_.sigma_dir_deg = degrees;
+    apply_wind();
+}
+
+void SailBoat::set_puff_scale_m(double metres) {
+    if (!std::isfinite(metres) || metres <= 0.0) {
+        godot::UtilityFunctions::push_error("SailBoat: puff scale must be finite and > 0 m");
+        return;
+    }
+    gust_params_.puff_scale_m = metres;
+    apply_wind();
+}
+
+godot::PackedFloat32Array SailBoat::get_gust_grid(const godot::Vector3& centre, double size_m,
+                                                  int n) const {
+    godot::PackedFloat32Array out;
+    if (!gust_ || n < 1 || n > 1024 || !std::isfinite(size_m) || size_m <= 0.0) {
+        godot::UtilityFunctions::push_error("SailBoat get_gust_grid: no gust field or bad size");
+        return out;
+    }
+    const sail::Vec3 at = frames::godot_to_world(centre);
+    out.resize(static_cast<int64_t>(n) * n);
+    try {
+        gust_->sample_speed_ratio_grid(at.x(), at.y(), size_m, n, sim_time(), out.ptrw());
+    } catch (const std::exception& e) {
+        godot::UtilityFunctions::push_error("SailBoat get_gust_grid: ", e.what());
+        out.clear();
+    }
+    return out;
+}
+
 void SailBoat::apply_controls(const sail::Controls& controls) {
     controls_ = sail::clamped(controls);
     if (boat_) guarded("set controls", [&] { boat_->set_controls(controls_); });
     state_stale_ = true;
+}
+
+void SailBoat::set_crew_auto_jib(bool on) {
+    crew_auto_jib_ = on;
+    apply_jib_crew_mode();
+    state_stale_ = true;
+}
+
+void SailBoat::apply_jib_crew_mode() {
+    if (!boat_) return;
+    boat_->set_jib_crew_mode(crew_auto_jib_ ? sail::JibCrewMode::auto_trim
+                                            : sail::JibCrewMode::manual);
 }
 
 #define SAILGD_CONTROL_SETTER(name)          \
@@ -273,6 +338,7 @@ bool SailBoat::reset_boat(const godot::Vector3& position, double heading_deg, do
         boat_->reset();
         boat_->set_wind(wind_);
         boat_->set_controls(controls_);
+        apply_jib_crew_mode();
         sail::State initial = boat_->equilibrium().pose;
         const sail::Vec3 at = frames::godot_to_world(position);
         const double yaw = (90.0 - heading_deg) * kDeg;
@@ -324,6 +390,10 @@ int SailBoat::timed_advance(double seconds) {
     const auto start = std::chrono::steady_clock::now();
     const int steps = boat_->advance(seconds);
     const auto wall = std::chrono::steady_clock::now() - start;
+    // The jib crew works the sheets inside the core; without this the next control setter would
+    // push the player's stale sheet values back over the crew's.
+    controls_.jib_sheet_port = boat_->sheets().controls().jib_sheet_port;
+    controls_.jib_sheet_starboard = boat_->sheets().controls().jib_sheet_starboard;
     if (steps <= 0) return steps;
     window_wall_us_ += std::chrono::duration<double, std::micro>(wall).count();
     window_steps_ += steps;
@@ -416,8 +486,11 @@ godot::Dictionary SailBoat::build_state() const {
         }
         if (jib_index_ && *jib_index_ < sails.size()) {
             d["jib_stalled"] = sails[*jib_index_].stalled;
-            d["jib_backed"] = sails[*jib_index_].backed;
+            d["jib_backed"] = sails[*jib_index_].backed || jib.backed;
         }
+
+        d["crew_auto_jib"] = crew_auto_jib_;
+        d["jib_crew_trimming"] = boat.jib_crew().turning();
 
         const sail::CrewPosition& crew = boat.crew().position();
         d["crew_to_port_m"] = crew.y;
@@ -457,6 +530,8 @@ void SailBoat::_bind_methods() {
                          &SailBoat::set_wind_direction_deg);
     ClassDB::bind_method(D_METHOD("get_wind_direction_deg"), &SailBoat::get_wind_direction_deg);
 
+    ClassDB::bind_method(D_METHOD("set_crew_auto_jib", "on"), &SailBoat::set_crew_auto_jib);
+    ClassDB::bind_method(D_METHOD("get_crew_auto_jib"), &SailBoat::get_crew_auto_jib);
     ClassDB::bind_method(D_METHOD("set_tiller", "value"), &SailBoat::set_tiller);
     ClassDB::bind_method(D_METHOD("get_tiller"), &SailBoat::get_tiller);
     ClassDB::bind_method(D_METHOD("set_mainsheet", "value"), &SailBoat::set_mainsheet);
@@ -498,6 +573,16 @@ void SailBoat::_bind_methods() {
     ClassDB::bind_static_method(cls, D_METHOD("hull_to_local_basis"),
                                 &SailBoat::hull_to_local_basis);
 
+    ClassDB::bind_method(D_METHOD("set_gust_strength_kn", "knots"),
+                         &SailBoat::set_gust_strength_kn);
+    ClassDB::bind_method(D_METHOD("get_gust_strength_kn"), &SailBoat::get_gust_strength_kn);
+    ClassDB::bind_method(D_METHOD("set_shift_deg", "degrees"), &SailBoat::set_shift_deg);
+    ClassDB::bind_method(D_METHOD("get_shift_deg"), &SailBoat::get_shift_deg);
+    ClassDB::bind_method(D_METHOD("set_puff_scale_m", "metres"), &SailBoat::set_puff_scale_m);
+    ClassDB::bind_method(D_METHOD("get_puff_scale_m"), &SailBoat::get_puff_scale_m);
+    ClassDB::bind_method(D_METHOD("get_gust_grid", "centre", "size_m", "n"),
+                         &SailBoat::get_gust_grid);
+
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "boat_dir", godot::PROPERTY_HINT_DIR),
                  "set_boat_dir", "get_boat_dir");
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "scene_dir", godot::PROPERTY_HINT_DIR),
@@ -506,6 +591,13 @@ void SailBoat::_bind_methods() {
                  "get_wind_speed_kn");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "wind_direction_deg"), "set_wind_direction_deg",
                  "get_wind_direction_deg");
+    ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "gust_strength_kn"), "set_gust_strength_kn",
+                 "get_gust_strength_kn");
+    ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shift_deg"), "set_shift_deg", "get_shift_deg");
+    ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "puff_scale_m"), "set_puff_scale_m",
+                 "get_puff_scale_m");
+    ADD_PROPERTY(PropertyInfo(Variant::BOOL, "crew_auto_jib"), "set_crew_auto_jib",
+                 "get_crew_auto_jib");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tiller", godot::PROPERTY_HINT_RANGE, "-1,1,0.01"),
                  "set_tiller", "get_tiller");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "mainsheet", godot::PROPERTY_HINT_RANGE, "0,1,0.01"),

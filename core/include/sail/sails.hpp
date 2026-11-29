@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <memory>
@@ -114,6 +115,11 @@ public:
     // Cl = Cn sin a cos a, Cd = Cn sin^2 a. At a = a_opt this is optimal().
     SailSection section(double awa, double aoa, double high) const;
 
+    // The weight w section() puts on the envelope at `aoa` in `awa`: 1 up to a_opt, then
+    // 1 / (1 + ((a - a_opt) / stall_width)^2), the share of the section's force carried by
+    // attached flow.
+    double attached_weight(double awa, double aoa) const;
+
 private:
     SailCoefficientParams params_;
     CubicSpline cl_high_;
@@ -175,6 +181,16 @@ struct SailSetParams {
     double effective_height_scale = 1.0;
     double kheff_rise_scale = 1.0;
     double blanketing_scale = 1.0;
+    // The strips' Cl and Cd follow their steady values with a first-order lag of time constant
+    // w lag_chords * chord / AWS, chord the strip's mean chord and w the strip's
+    // SailCoefficients::attached_weight(). 0 turns the lag off. 2, the low end of the
+    // docs/calibration/tack-targets.md range: the tack's side-force zero crossing lands later than
+    // that doc's gate across the whole range, least late at 2.
+    double lag_chords = 2.0;
+    // A luffing strip adds Cd = flutter_drag * (1 + sin(phase)) / 2 on its own area, the phase
+    // advancing at flutter_strouhal * AWS / chord cycles per second.
+    double flutter_strouhal = 0.2;
+    double flutter_drag = 0.1;
 };
 
 // Reads sails.json, rig.json, hull_hydro.json and the optional calibration.json (see
@@ -202,10 +218,39 @@ struct SailTrim {
     std::optional<double> angle_of_attack;
 };
 
+// Equal-height bands each sail is split into, bottom (foot) to top (head).
+inline constexpr std::size_t kSailStrips = 3;
+
+// One spanwise strip of a sail: its own apparent wind, so wind gradient and the rates of the boat
+// show up as twist in angle of attack, and its own share of the sail's force.
+struct SailStrip {
+    // Fraction of the sail's area, from the luff-perpendicular width of the sail triangle.
+    double area_share = 0.0;
+    // Hull frame, after reefing and twist: the strip's centre of effort.
+    Vec3 centre_of_effort = Vec3::Zero();
+    ApparentWind wind;
+    double blanketing = 1.0;
+    // Coefficients on the strip's own area, blanketing included, as in SailState.
+    double cl = 0.0;
+    double cd = 0.0;
+    double cd_parasitic = 0.0;
+    double aoa = 0.0;
+    bool luffing = false;
+    bool stalled = false;
+    bool backed = false;
+    // 0..1: 1 while the strip luffs, else 0. For the sail's flutter, whose phase is in
+    // flutter_phase (rad, wrapped to [0, 2 pi)) and runs at St * AWS / chord.
+    double flutter = 0.0;
+    double flutter_phase = 0.0;
+    // Body frame, N, acting at centre_of_effort.
+    Vec3 force = Vec3::Zero();
+};
+
 // What the latest evaluation found for one sail.
 struct SailState {
-    // At the centre of effort.
+    // At the sail's whole centre of effort, which the sheets trim against.
     ApparentWind wind;
+    std::array<SailStrip, kSailStrips> strips;
     // m^2, after reefing.
     double area = 0.0;
     // Hull frame, after reefing and twist.
@@ -217,11 +262,13 @@ struct SailState {
     double cl = 0.0;
     double cd = 0.0;
     double cd_parasitic = 0.0;
+    // aoa and the coefficients are area-weighted over the strips; the flags are the middle
+    // strip's, the one at the sail's mean height.
     double aoa = 0.0;
     bool luffing = false;
     bool stalled = false;
     bool backed = false;
-    // Body frame, N, acting at centre_of_effort.
+    // Body frame, N: the sum over the strips, whose moments about the CG are summed separately.
     Vec3 force = Vec3::Zero();
 };
 
@@ -245,12 +292,14 @@ struct SailPlanCoefficients {
 
 struct SailSetResult {
     std::vector<SailState> sails;
+    // Quasi-steady: from the strips' table coefficients before the force lag and the flutter
+    // drag, which the sails' cl, cd and forces carry.
     SailPlanCoefficients plan;
     // Body frame, about the CG.
     Wrench wrench;
 };
 
-// Sail forces from the apparent wind at each sail's centre of effort, by ORC's combined-rig
+// Sail forces from the apparent wind at the centre of effort of each of a sail's strips, by ORC's combined-rig
 // method. Allocates nothing per step.
 //
 // Each sail's Cl and Cd0 come from its table at its own awa_sail, or from its angle of attack.
@@ -289,7 +338,8 @@ public:
     void set_wind(std::shared_ptr<const WindField> wind);
 
     // Back to the state the constructor leaves: every trim at its default and last_result() the
-    // sails placed at those trims with nothing evaluated.
+    // sails placed at those trims with nothing evaluated. The lag restarts at the next
+    // evaluation's steady values, as it does when the time runs backwards.
     void reset();
 
 private:
@@ -311,6 +361,16 @@ private:
     std::optional<std::size_t> main_;
     std::optional<std::size_t> headsail_;
     SailSetResult last_;
+
+    struct StripLag {
+        double cl = 0.0;
+        double cd = 0.0;
+        double phase = 0.0;
+    };
+    void apply_dynamics(double t);
+    std::vector<std::array<StripLag, kSailStrips>> lag_;
+    bool lag_valid_ = false;
+    double lag_time_ = 0.0;
 };
 
 }  // namespace sail

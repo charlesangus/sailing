@@ -130,6 +130,11 @@ void BoatSim::set_controls(const Controls& controls) {
     sheets_.set_controls(controls);
 }
 
+void BoatSim::set_jib_crew_mode(JibCrewMode mode) {
+    jib_crew_.set_mode(mode);
+    sheets_.set_jib_backing(mode != JibCrewMode::off);
+}
+
 Wrench BoatSim::evaluate(const State& state, double t) {
     Wrench w;
     if (aero_) sheets_.accumulate(state, t, w);
@@ -183,6 +188,14 @@ const CrewPosition& BoatSim::step_crew(double dt, const WindField& wind) {
     if (moved >= crew_.params().update_min_move || pos.posture != pushed_posture_) {
         update_crew(pos.y, pos.z, pos.posture);
     }
+    if (aero_) {
+        Controls controls = sheets_.controls();
+        jib_crew_.step(dt, apparent.awa_sail, controls);
+        if (controls.jib_sheet_port != sheets_.controls().jib_sheet_port ||
+            controls.jib_sheet_starboard != sheets_.controls().jib_sheet_starboard) {
+            sheets_.set_controls(controls);
+        }
+    }
     return pos;
 }
 
@@ -202,6 +215,8 @@ void BoatSim::reset() {
     sim_.reset();
     crew_.reset();
     apply_crew(crew_.position().y, crew_.position().z, crew_.position().posture);
+    set_jib_crew_mode(JibCrewMode::off);
+    jib_crew_.reset();
     set_controls(Controls{});
     sheets_.reset(0.0);
     sails_.reset();
@@ -235,6 +250,7 @@ Simulation& BoatSim::start_with_crew(const State& initial) {
     sim_.reset();
     apply_crew(crew_.position().y, crew_.position().z, crew_.position().posture);
     sheets_.reset(sheets_.controls().reef);
+    jib_crew_.reset();
     sim_.emplace(body_, initial);
     if (aero_) sim_->add_module(sheets_);
     sim_->add_module(gravity_);
