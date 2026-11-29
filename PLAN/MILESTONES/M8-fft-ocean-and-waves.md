@@ -29,7 +29,7 @@ plausible head-sea speed loss and surfing downwind.
 
 ## Phase 8.1: Spectrum and CPU heightfield
 
-- [ ] M8.P1.T1 — Ocean spectrum and shared amplitudes
+- [x] M8.P1.T1 — Ocean spectrum and shared amplitudes
   - files: core/include/sail/ocean/spectrum.hpp, core/src/ocean/spectrum.cpp, core/tests/test_spectrum.cpp, core/CMakeLists.txt (sources and tests are listed explicitly)
   - approach: JONSWAP wind sea from TWS and fetch (Hs up to ~3 m) plus an optional swell (Hs, Tp, direction, spreading); cos-2s directional spreading. Generate seeded h0(k) complex amplitudes for 3 cascades (e.g. 512 m, 128 m, 32 m patches) at 256²; the physics uses the central 64² of the first two cascades, so physics and visuals share the low-wavenumber content exactly. Export amplitudes as flat float arrays for the GPU.
   - verify: doctest: Hs from integrating the spectrum and from the generated amplitudes matches the requested Hs within 5% for 0.5, 1.5 and 3 m; the same seed reproduces identical arrays.
@@ -99,3 +99,4 @@ plausible head-sea speed loss and surfing downwind.
 - 2026-11-27 — No wake or spray: user chose ocean only; whitecaps come from the FFT Jacobian.
 - 2026-11-27 — Spectrum generated once on the CPU, shared with the GPU: keeps physics independent of the GPU (Context rule) while what you see matches what the hull feels.
 - 2026-11-29 — Freshness check: P2.T1 is wiring (the WaterSurface path already exists); P2.T2 split into orbital inflow (P2.T2) and pressure drag/slamming (P2.T4, run before P2.T3). Spanwise foil immersion strips stay out of M8 until /cat-plan applies the pending inbox request.
+- 2026-11-29 — Spectrum amplitudes use fixed magnitude sqrt(E/2) with random phase (not Rayleigh), so generated Hs equals the requested Hs for every seed; the h0 grid is centred (k index − 128), so the CPU and GPU FFTs must shift to FFT order. Wave direction is the bearing waves come from, as for wind.
