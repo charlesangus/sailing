@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -69,6 +70,12 @@ std::unique_ptr<sail::BoatSim> load_boat_sim(const Options& options,
 
 // particulars.json `loa.value`, empty when absent.
 std::optional<double> read_loa(const std::filesystem::path& boat_dir);
+
+// A JONSWAP wind sea of significant height `hs` m and peak period `tp` s coming from compass
+// bearing `from_deg`, as a heightfield ready to attach with BoatSim::set_ocean(). The same seed
+// gives the same sea. Throws std::invalid_argument on a non-positive hs or tp.
+std::shared_ptr<sail::ocean::OceanHeightfield> make_wind_sea(double hs, double tp, double from_deg,
+                                                             std::uint64_t seed);
 
 double deg(double rad);
 double rad(double deg);
