@@ -110,3 +110,4 @@ and tack and gybe harnesses checked against documented targets.
 
 - 2026-11-27 — Jib changeover is toggleable auto/manual: user chose a settings toggle over either mode alone.
 - 2026-11-27 — Wind control is presets plus live sliders: user's choice; presets match the calibration speeds.
+- 2026-11-29 — User accepted UAT with the tack gate only partly met (pointing ~3–4° high, short tacks, TWS 10 sail-force timing): the remaining gap is filed as an inbox follow-up rather than held against M7.
