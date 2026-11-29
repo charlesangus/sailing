@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <charconv>
 #include <chrono>
@@ -34,7 +35,8 @@ constexpr const char* kUsage =
     "usage: sailsim polar --boat DIR --tws KN[,KN...] [--twa DEG[,DEG...]] [--beat] [--run]\n"
     "                     [--threads N] [--out FILE] [--max-evals N] [--max-time S]\n"
     "                     [--kp K] [--ki K] [--kd K] [--model orc|dsyhs] [--section FILE]\n"
-    "                     [--hs M --tp S [--wave-dir DEG] [--wave-seed N] [--avg-time S]]\n"
+    "                     [--hs M --tp S [--wave-dir DEG] [--wave-seed N] [--avg-time S]\n"
+    "                      [--diag FILE] [--no-wave-current]]\n"
     "\n"
     "Steady polar of the sailing boat in flat water, by the full dynamic simulation: an autopilot\n"
     "holds each course true wind angle on starboard tack with the crew hiking, and an auto-trimmer\n"
@@ -65,6 +67,9 @@ constexpr const char* kUsage =
     "                  clockwise of the wind (the wind's right, looking into it), 180 opposed to the wind\n"
     "  --wave-seed N   random phases of the sea, default 1; the same seed gives the same sea\n"
     "  --avg-time S    seconds averaged in waves, default 120, after a 30 s warm-up\n"
+    "  --diag FILE     with --hs, write the mean force of every module over the averaging window to\n"
+    "                  FILE, once in flat water and once in the sea (see below)\n"
+    "  --no-wave-current  keep the sea surface but give hull and foil inflow still water\n"
     "\n"
     "Every TWA is the course's, between the true wind and the boat's track through the water\n"
     "(heading plus leeway), as the ORC and Python-VPP polars tabulate it.\n"
@@ -79,11 +84,18 @@ constexpr const char* kUsage =
     "columns are appended: bsp_avg_kn, bsp_max_kn, pitch_rms_deg, heel_rms_deg (both about their\n"
     "means over the window) and pitch_max_deg (largest absolute pitch, bow up or down), all nan for\n"
     "a point that did not settle in flat water. Without --hs the output has no extra columns.\n"
+    "The --diag CSV has columns tws_kn,twa_deg,phase,module,fx_along,fy_across,fz,mx,my,mz: per point\n"
+    "and phase (flat, then waves, each over an --avg-time window sailed from the settled state), one\n"
+    "row per force module, then gyro (the rigid-body and added-mass Coriolis and heel terms, as a\n"
+    "force on the body), total (the modules plus gyro) and inertia (the generalised mass times the\n"
+    "mean acceleration, which total balances). Forces in N and moments in N*m about the CG are\n"
+    "time means in the horizontal frame of the boat's heading: x along the heading, y to port, z up.\n"
     "Wall times go to stderr. The exit status is 3 when any point did not settle.\n";
 
 struct Flags {
     bool beat = false;
     bool run = false;
+    bool no_wave_current = false;
 };
 
 Flags g_flags;
@@ -137,10 +149,100 @@ struct WaveStats {
     double pitch_max = std::numeric_limits<double>::quiet_NaN();
 };
 
-// Sails the flat-water best trim from its settled state with the sea switched on. Settling in
-// flat water first matters because the auto-trim's settle test cannot pass in waves.
-WaveStats sail_in_waves(sail::BoatSim& boat, const PolarPointRequest& request,
-                        const PolarPointResult& point, const WaveSetup& waves) {
+struct DiagRow {
+    std::string phase;
+    std::string module;
+    std::array<double, 6> mean{};
+};
+
+// Time means of per-module wrenches in the heading frame, in the order the modules are first seen.
+class DiagMeans {
+public:
+    void add(const char* name, const sail::Mat3& to_frame, const sail::Vec3& force,
+             const sail::Vec3& moment) {
+        std::array<double, 6>& sum = slot(name);
+        const sail::Vec3 f = to_frame * force;
+        const sail::Vec3 m = to_frame * moment;
+        for (int i = 0; i < 3; ++i) {
+            sum[static_cast<std::size_t>(i)] += f[i];
+            sum[static_cast<std::size_t>(i) + 3] += m[i];
+        }
+    }
+    void finish_sample() { n_ += 1.0; }
+    void rows(const char* phase, std::vector<DiagRow>& out) const {
+        const double total_samples = n_ > 0.0 ? n_ : 1.0;
+        for (std::size_t i = 0; i < names_.size(); ++i) {
+            DiagRow row{phase, names_[i], {}};
+            for (std::size_t k = 0; k < 6; ++k) row.mean[k] = sums_[i][k] / total_samples;
+            out.push_back(std::move(row));
+        }
+    }
+
+private:
+    std::array<double, 6>& slot(const char* name) {
+        for (std::size_t i = 0; i < names_.size(); ++i) {
+            if (names_[i] == name) return sums_[i];
+        }
+        names_.emplace_back(name);
+        sums_.emplace_back();
+        sums_.back().fill(0.0);
+        return sums_.back();
+    }
+    std::vector<std::string> names_;
+    std::vector<std::array<double, 6>> sums_;
+    double n_ = 0.0;
+};
+
+// Rotates body-frame vectors into the heading frame: the world frame turned about z so x lies
+// along the horizontal projection of the body x axis.
+sail::Mat3 heading_frame(const sail::Mat3& r) {
+    const double yaw = std::atan2(r(1, 0), r(0, 0));
+    const double c = std::cos(yaw);
+    const double s = std::sin(yaw);
+    sail::Mat3 world_to_heading;
+    world_to_heading << c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0;
+    return world_to_heading * r;
+}
+
+// Adds to `means`, ahead of the step, each module's wrench at `before`, the integrator's
+// gyroscopic term and their total.
+void record_forces(sail::BoatSim& boat, const sail::State& before, double t, DiagMeans& means) {
+    const sail::Mat3 r = before.rotation();
+    const sail::Mat3 frame = heading_frame(r);
+    sail::Wrench total;
+    boat.evaluate_each(before, t, [&](const char* name, const sail::Wrench& w) {
+        means.add(name, frame, w.force, w.moment);
+        total += w;
+    });
+    const sail::BodyProperties& body = boat.simulation().body();
+    sail::Vec6 nu;
+    nu << before.linear_velocity, before.angular_velocity;
+    const sail::Mat6 m = body.generalised_mass(r);
+    const sail::Vec6 gyro = -sail::gyroscopic(m, nu) + sail::heel_force(body, r, nu);
+    means.add("gyro", frame, gyro.head<3>(), gyro.tail<3>());
+    means.add("total", frame, total.force + gyro.head<3>(), total.moment + gyro.tail<3>());
+}
+
+// Adds, after the step, the generalised mass times the acceleration it produced, and counts the
+// sample.
+void record_inertia(const sail::BodyProperties& body, const sail::State& before,
+                    const sail::State& after, double dt, DiagMeans& means) {
+    const sail::Mat3 r = before.rotation();
+    sail::Vec6 nu;
+    nu << before.linear_velocity, before.angular_velocity;
+    sail::Vec6 next;
+    next << after.linear_velocity, after.angular_velocity;
+    const sail::Vec6 inertia = (body.generalised_mass(r) * (next - nu)) / dt;
+    means.add("inertia", heading_frame(r), inertia.head<3>(), inertia.tail<3>());
+    means.finish_sample();
+}
+
+// Sails the flat-water best trim from its settled state for the warm-up and the averaging
+// window, in the sea or, for the --diag flat baseline, without it. Settling in flat water first
+// matters because the auto-trim's settle test cannot pass in waves.
+WaveStats sail_window(sail::BoatSim& boat, const PolarPointRequest& request,
+                      const PolarPointResult& point, const WaveSetup& waves, bool in_sea,
+                      bool no_current, DiagMeans* diag) {
     WaveStats stats;
     if (!point.best.settled) return stats;
 
@@ -154,7 +256,10 @@ WaveStats sail_in_waves(sail::BoatSim& boat, const PolarPointRequest& request,
     boat.thrust().set_thrust(0.0);
     sail::Controls trim = point.best.trim;
     boat.set_controls(trim);
-    boat.set_ocean(make_wind_sea(waves.hs, waves.tp, wind_from_deg + waves.dir_deg, waves.seed));
+    if (in_sea) {
+        boat.set_ocean(make_wind_sea(waves.hs, waves.tp, wind_from_deg + waves.dir_deg, waves.seed));
+        if (no_current) boat.set_water_current(nullptr);
+    }
 
     const sail::harness::SailingState& warm = point.best.steady.final;
     sail::State initial = warm.state;
@@ -178,8 +283,14 @@ WaveStats sail_in_waves(sail::BoatSim& boat, const PolarPointRequest& request,
         trim.tiller = pilot.update(dt, sail::harness::course_true_wind_angle(s, *wind, sim.time()),
                                    yaw_rate);
         boat.appendages().set_controls(trim);
-        boat.step();
+        const sail::State before = sim.state();
+        const double t = sim.time();
+        boat.step_crew(dt);
+        const bool record = diag && step >= warmup_steps;
+        if (record) record_forces(boat, before, t, *diag);
+        sim.step();
         const sail::State& after = sim.state();
+        if (record) record_inertia(sim.body(), before, after, dt, *diag);
         const sail::Mat3 r = after.rotation();
         const sail::Vec3 v = after.world_linear_velocity();
         const double speed = std::hypot(v.x(), v.y());
@@ -199,7 +310,7 @@ WaveStats sail_in_waves(sail::BoatSim& boat, const PolarPointRequest& request,
         heel_sum += heel;
         heel_sq += heel * heel;
     }
-    boat.set_ocean(nullptr);
+    if (in_sea) boat.set_ocean(nullptr);
     if (!finite || n == 0.0) return stats;
     const auto spread = [n](double sum, double sq) {
         return std::sqrt(std::max(0.0, sq / n - (sum / n) * (sum / n)));
@@ -210,6 +321,31 @@ WaveStats sail_in_waves(sail::BoatSim& boat, const PolarPointRequest& request,
     stats.heel_rms = deg(spread(heel_sum, heel_sq));
     stats.pitch_max = deg(pitch_max);
     return stats;
+}
+
+// The sea run, preceded when `diag_rows` is set by a flat-water run of the same length.
+WaveStats sail_in_waves(sail::BoatSim& boat, const PolarPointRequest& request,
+                        const PolarPointResult& point, const WaveSetup& waves,
+                        std::vector<DiagRow>* diag_rows) {
+    if (!diag_rows) {
+        return sail_window(boat, request, point, waves, true, g_flags.no_wave_current, nullptr);
+    }
+    DiagMeans flat;
+    sail_window(boat, request, point, waves, false, false, &flat);
+    DiagMeans sea;
+    const WaveStats stats =
+        sail_window(boat, request, point, waves, true, g_flags.no_wave_current, &sea);
+    flat.rows("flat", *diag_rows);
+    sea.rows("waves", *diag_rows);
+    return stats;
+}
+
+void write_diag(std::FILE* out, const PolarPointResult& p, const std::vector<DiagRow>& rows) {
+    for (const DiagRow& r : rows) {
+        std::fprintf(out, "%.6g,%.4f,%s,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n", p.tws / kKnot,
+                     deg(p.twa), r.phase.c_str(), r.module.c_str(), r.mean[0], r.mean[1],
+                     r.mean[2], r.mean[3], r.mean[4], r.mean[5]);
+    }
 }
 
 void write_wave_columns(std::FILE* out, const WaveStats& w) {
@@ -268,6 +404,10 @@ int polar(const Options& options) {
         }
     }
 
+    const auto diag_path = options.get("--diag");
+    if (diag_path && !in_waves) throw UsageError("--diag needs --hs");
+    if (g_flags.no_wave_current && !in_waves) throw UsageError("--no-wave-current needs --hs");
+
     PolarPointRequest proto;
     proto.trim.max_evaluations = max_evals;
     proto.settle.max_time = max_time;
@@ -310,9 +450,18 @@ int polar(const Options& options) {
         out = file.get();
     }
 
+    std::FILE* diag_out = nullptr;
+    std::unique_ptr<std::FILE, int (*)(std::FILE*)> diag_file(nullptr, std::fclose);
+    if (diag_path) {
+        diag_file.reset(std::fopen(diag_path->c_str(), "w"));
+        if (!diag_file) throw std::runtime_error("cannot write '" + *diag_path + "'");
+        diag_out = diag_file.get();
+    }
+
     const auto wall_start = std::chrono::steady_clock::now();
     std::vector<std::optional<PolarPointResult>> results(points.size());
     std::vector<WaveStats> wave_stats(points.size());
+    std::vector<std::vector<DiagRow>> diag_rows(points.size());
     std::atomic<std::size_t> next{0};
     std::mutex log_mutex;
     std::exception_ptr failure;
@@ -331,7 +480,8 @@ int polar(const Options& options) {
                                  r.sim_time, r.wall_time);
                 }
                 if (in_waves) {
-                    wave_stats[i] = sail_in_waves(*boat, points[i], r, waves);
+                    wave_stats[i] = sail_in_waves(*boat, points[i], r, waves,
+                                                  diag_out ? &diag_rows[i] : nullptr);
                     const std::lock_guard lock(log_mutex);
                     std::fprintf(stderr, "polar: tws %.4g kn twa %.2f deg in waves: bsp %.3f kn\n",
                                  r.tws / kKnot, deg(r.twa), wave_stats[i].bsp_avg);
@@ -357,6 +507,11 @@ int polar(const Options& options) {
         out);
     if (in_waves) std::fputs(",bsp_avg_kn,bsp_max_kn,pitch_rms_deg,heel_rms_deg,pitch_max_deg", out);
     std::fputc('\n', out);
+    if (diag_out) {
+        std::fputs("tws_kn,twa_deg,phase,module,fx_along,fy_across,fz,mx,my,mz\n", diag_out);
+        for (std::size_t i = 0; i < results.size(); ++i) write_diag(diag_out, *results[i], diag_rows[i]);
+        std::fflush(diag_out);
+    }
     bool all_settled = true;
     for (std::size_t i = 0; i < results.size(); ++i) {
         write_row(out, *results[i], in_waves ? &wave_stats[i] : nullptr);
@@ -379,6 +534,8 @@ int run_polar(const Args& args) {
             g_flags.beat = true;
         } else if (a == "--run") {
             g_flags.run = true;
+        } else if (a == "--no-wave-current") {
+            g_flags.no_wave_current = true;
         } else {
             rest.push_back(a);
         }
@@ -386,7 +543,7 @@ int run_polar(const Args& args) {
     return guarded("polar", kUsage, polar, rest,
                    {"--boat", "--tws", "--twa", "--threads", "--out", "--max-evals", "--max-time",
                     "--kp", "--ki", "--kd", "--model", "--section", "--hs", "--tp", "--wave-dir",
-                    "--wave-seed", "--avg-time"});
+                    "--wave-seed", "--avg-time", "--diag"});
 }
 
 }  // namespace sailcli

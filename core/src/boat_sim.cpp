@@ -157,24 +157,38 @@ void BoatSim::set_jib_crew_mode(JibCrewMode mode) {
     sheets_.set_jib_backing(mode != JibCrewMode::off);
 }
 
+template <class Visit>
+void BoatSim::for_each_module(Visit&& visit) {
+    visit("ocean", ocean_advance_);
+    if (aero_) visit("sheets", sheets_);
+    visit("gravity", gravity_);
+    visit("hydrostatics", hydrostatics_);
+    visit("wave_loads", wave_loads_);
+    visit("damping", damping_);
+    visit("hull", hull_);
+    visit("keel", appendages_.keel());
+    visit("rudder", appendages_.rudder());
+    visit("thrust", thrust_);
+    if (grounding_.seabed()) visit("grounding", grounding_);
+    if (aero_) {
+        visit("sails", sails_);
+        visit("windage", windage_);
+    }
+}
+
 Wrench BoatSim::evaluate(const State& state, double t) {
     Wrench w;
-    ocean_advance_.accumulate(state, t, w);
-    if (aero_) sheets_.accumulate(state, t, w);
-    gravity_.accumulate(state, t, w);
-    hydrostatics_.accumulate(state, t, w);
-    wave_loads_.accumulate(state, t, w);
-    damping_.accumulate(state, t, w);
-    hull_.accumulate(state, t, w);
-    appendages_.keel().accumulate(state, t, w);
-    appendages_.rudder().accumulate(state, t, w);
-    thrust_.accumulate(state, t, w);
-    if (grounding_.seabed()) grounding_.accumulate(state, t, w);
-    if (aero_) {
-        sails_.accumulate(state, t, w);
-        windage_.accumulate(state, t, w);
-    }
+    for_each_module([&](const char*, ForceModule& module) { module.accumulate(state, t, w); });
     return w;
+}
+
+void BoatSim::evaluate_each(const State& state, double t,
+                            const std::function<void(const char*, const Wrench&)>& visit) {
+    for_each_module([&](const char* name, ForceModule& module) {
+        Wrench w;
+        module.accumulate(state, t, w);
+        visit(name, w);
+    });
 }
 
 Vec3 BoatSim::apply_crew(double y, double z, CrewPosture posture) {

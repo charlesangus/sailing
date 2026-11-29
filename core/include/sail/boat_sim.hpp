@@ -207,6 +207,11 @@ public:
     // Simulation step would when `t` is later than the previous call's.
     Wrench evaluate(const State& state, double t);
 
+    // Each module's own wrench at `state` and time `t`, in evaluate()'s order, as visit(name,
+    // wrench); the wrenches add up to evaluate()'s. Same side effects as evaluate().
+    void evaluate_each(const State& state, double t,
+                       const std::function<void(const char*, const Wrench&)>& visit);
+
     // A new Simulation from `initial` with every module registered, replacing any earlier one: the
     // sheet controller first, so it trims the sails before they are evaluated, then gravity,
     // hydrostatics, the wave loads, damping, hull, keel, rudder, thrust, the grounding when there is a bathymetry,
@@ -221,6 +226,9 @@ public:
     bool started() const { return sim_.has_value(); }
 
 private:
+    // Calls visit(name, module) for each module evaluate() runs, in its order.
+    template <class Visit>
+    void for_each_module(Visit&& visit);
     // Everything update_crew() does except the Simulation; returns the CG shift.
     Vec3 apply_crew(double y, double z, CrewPosture posture);
     Simulation& start_with_crew(const State& initial);
