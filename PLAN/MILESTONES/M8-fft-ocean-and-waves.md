@@ -30,31 +30,36 @@ plausible head-sea speed loss and surfing downwind.
 ## Phase 8.1: Spectrum and CPU heightfield
 
 - [ ] M8.P1.T1 — Ocean spectrum and shared amplitudes
-  - files: core/include/sail/ocean/spectrum.hpp, core/src/ocean/spectrum.cpp, core/tests/test_spectrum.cpp
+  - files: core/include/sail/ocean/spectrum.hpp, core/src/ocean/spectrum.cpp, core/tests/test_spectrum.cpp, core/CMakeLists.txt (sources and tests are listed explicitly)
   - approach: JONSWAP wind sea from TWS and fetch (Hs up to ~3 m) plus an optional swell (Hs, Tp, direction, spreading); cos-2s directional spreading. Generate seeded h0(k) complex amplitudes for 3 cascades (e.g. 512 m, 128 m, 32 m patches) at 256²; the physics uses the central 64² of the first two cascades, so physics and visuals share the low-wavenumber content exactly. Export amplitudes as flat float arrays for the GPU.
   - verify: doctest: Hs from integrating the spectrum and from the generated amplitudes matches the requested Hs within 5% for 0.5, 1.5 and 3 m; the same seed reproduces identical arrays.
   - size: L
 - [ ] M8.P1.T2 — CPU FFT heightfield sampling
   - files: core/include/sail/ocean/heightfield.hpp, core/src/ocean/heightfield.cpp, core/tests/test_heightfield.cpp, core/CMakeLists.txt
-  - approach: pocketfft (header-only, FetchContent). Each update evolves h0 to h(k,t) for the two physics cascades at 64² and IFFTs height, horizontal (choppy) displacement and orbital velocity at the surface; update at 50 Hz and interpolate between updates for the 200 Hz step. `sample(x, y, t)` returns height and orbital velocity at a world point, inverting choppy displacement with 2–3 fixed-point iterations; orbital velocity decays with depth as exp(kz) per cascade's dominant k.
+  - approach: pocketfft (header-only, FetchContent). Each update evolves h0 to h(k,t) for the two physics cascades at 64² and IFFTs height, horizontal (choppy) displacement and orbital velocity at the surface; update at 50 Hz and interpolate between updates for the 200 Hz step. `sample(x, y, t)` returns height and orbital velocity at a world point, inverting choppy displacement with 2–3 fixed-point iterations; orbital velocity decays with depth as exp(kz) per cascade's dominant k. The heightfield implements the existing `WaterSurface` (`height`, core/include/sail/hydrostatics.hpp) and `WaterCurrent` (`velocity`, core/include/sail/hull_forces.hpp) interfaces; choppy inversion lives inside `height()`. Register sources and tests in core/CMakeLists.txt.
   - verify: doctest: for a single-component spectrum the sample matches the analytic Gerstner/Airy wave within 1%; benchmark update + 2000 samples < 0.3 ms (Release).
   - size: L
 
 ## Phase 8.2: Physics coupling
 
 - [ ] M8.P2.T1 — Wave-relative hydrostatics
-  - files: core/src/hydrostatics.cpp, core/include/sail/hydrostatics.hpp, core/tests/test_hydrostatics.cpp
-  - approach: Replace the flat plane with heightfield samples at each physics-mesh vertex; clip triangles against per-vertex water heights (Kerner) with pressure ρ·g·(local water height − point height). Keep the flat-water path as a fast special case when Hs = 0.
+  - files: core/include/sail/boat_sim.hpp, core/src/boat_sim.cpp, core/src/hydrostatics.cpp (only if needed), core/tests/test_hydrostatics.cpp, gdext/src/sail_boat.cpp
+  - approach: Per-vertex Kerner clipping against a `WaterSurface` and the `FlatWater` fast path already exist (core/src/hydrostatics.cpp ~133-143), but BoatSim constructs `HydrostaticsModule` with no surface. Add `BoatSim::set_water_surface(std::shared_ptr<const WaterSurface>)` that injects the heightfield into hydrostatics, and expose it from the GDExtension. Add the Hs-0 regression and the long-swell heave-phase test.
   - verify: doctest: Hs 0 gives results identical to M3's (bitwise or within 1e-9); in a single long swell the boat's heave follows the wave elevation with the expected phase at a wavelength ≫ LWL.
   - size: L
-- [ ] M8.P2.T2 — Pressure drag, slamming and orbital inflow
-  - files: core/include/sail/hydrodynamics.hpp, core/src/hydrodynamics.cpp, core/src/appendages.cpp, core/src/hull_forces.cpp, core/tests/test_hydrodynamics.cpp
-  - approach: Kerner part 2: per-submerged-triangle pressure drag from the normal component of velocity relative to the water (including orbital velocity) with linear+quadratic coefficients; slamming force on triangles whose submerged area rises fast, capped. Add orbital velocity to keel/rudder inflow and to hull relative velocity, so surfing and wave-induced yaw emerge.
-  - verify: doctest: 10 simulated minutes at Hs 3 m with a fixed tiller has no NaN and bounded energy; slamming peaks are capped.
+- [ ] M8.P2.T2 — Orbital velocity in hull and foil inflow
+  - files: core/include/sail/boat_sim.hpp, core/src/boat_sim.cpp, core/src/hull_forces.cpp, core/src/appendages.cpp, core/tests/test_appendages.cpp (or the existing foil/hull-forces test file)
+  - approach: Hull forces (core/src/hull_forces.cpp ~119) and keel/rudder inflow (core/src/appendages.cpp ~125, ~133) already read `WaterCurrent::velocity`, but nothing injects a current (only `StillWater`). Have BoatSim pass the heightfield as the `WaterCurrent` alongside the surface from P2.T1, so surfing and wave-induced yaw emerge. Foils keep their single quarter-chord sample; spanwise immersion strips are not part of this task.
+  - verify: doctest: with a uniform imposed current the keel/rudder inflow and hull relative velocity shift by exactly that current; at Hs 0 keel and rudder forces are unchanged from before.
+  - size: M
+- [ ] M8.P2.T4 — Pressure drag and slamming
+  - files: core/include/sail/wave_loads.hpp, core/src/wave_loads.cpp, core/tests/test_wave_loads.cpp, core/CMakeLists.txt, core/src/boat_sim.cpp
+  - approach: Kerner part 2 as a new force module: per-submerged-triangle pressure drag from the normal component of velocity relative to the water (including orbital velocity from the `WaterCurrent`) with linear+quadratic coefficients; slamming force on triangles whose submerged area rises fast, capped. Zero at Hs 0 in steady flat-water motion so the calibrated polar is unchanged.
+  - verify: doctest: 10 simulated minutes at Hs 3 m with a fixed tiller has no NaN and bounded energy; slamming peaks are capped; flat-water steady sailing force unchanged.
   - size: L
 - [ ] M8.P2.T3 — Head-sea and surfing validation
-  - files: cli/cmd_polar.cpp, docs/calibration/waves.md
-  - approach: Add `--hs --tp --wave-dir` to `sailsim polar`. Measure speed loss close-hauled at TWS 16 in Hs 1 m head seas vs flat water, and peak/mean BSP running in Hs 2.5 m following seas; compare to published added-resistance ranges for small yachts and document. Tune pitch damping only if motion is visibly springy or speed loss is outside the range.
+  - files: cli/cmd_polar.cpp, cli/common.cpp, docs/calibration/waves.md
+  - approach: Add `--hs --tp --wave-dir` to `sailsim polar` (usage string and option parser), building the spectrum in cli/common.cpp and wiring it through BoatSim. Waves make the steady-state auto-trim unsteady, so in waves report time-averaged BSP over a settled window instead of the "settled" test. Measure speed loss close-hauled at TWS 16 in Hs 1 m head seas vs flat water, and peak/mean BSP running in Hs 2.5 m following seas; compare to published added-resistance ranges for small yachts and document. Tune pitch damping only if motion is visibly springy or speed loss is outside the range.
   - verify: `docs/calibration/waves.md` records the measurements: head-sea speed loss inside the documented range; downwind runs show surfing bursts above hull speed.
   - size: M
 
@@ -66,8 +71,8 @@ plausible head-sea speed loss and surfing downwind.
   - verify: Headless can't render: `test_ocean_init.gd` checks the pipeline creates without errors where a RenderingDevice exists, skipping otherwise; a debug readback of one cascade's displacement texture at 4 points matches the core's CPU heightfield for the same cascade within 2 cm (run where a GPU exists, or via the `cloud-gpu` skill).
   - size: L
 - [ ] M8.P3.T2 — Ocean surface mesh and shading
-  - files: game/shaders/ocean_surface.gdshader, game/scripts/ocean_mesh.gd, game/scenes/environment.tscn
-  - approach: Camera-centred clipmap grid (nested rings) displaced by the cascades; shading with Fresnel sky reflection, sun specular, subsurface tint on crests, whitecap foam from the Jacobian, distance blending to a far plane; fade out under terrain; take over M7's puff texture input. Replaces the flat water plane.
+  - files: game/shaders/ocean_surface.gdshader, game/scripts/ocean_mesh.gd, game/scenes/environment.tscn, game/scenes/main.tscn, game/scripts/water.gd, game/scripts/puff_texture.gd
+  - approach: Camera-centred clipmap grid (nested rings) displaced by the cascades; shading with Fresnel sky reflection, sun specular, subsurface tint on crests, whitecap foam from the Jacobian, distance blending to a far plane; fade out under terrain; take over M7's puff texture input (keep the `puff_tex`/`puff_rect` uniforms and the `Water` node path that puff_texture.gd binds via `water_path`). Replaces the flat water plane (`Water` node, water.gd, flat_water.gdshader); keep water.gd's depth bake and camera snap.
   - verify: Scene loads headless; UAT at Hs 0.3, 1.5 and 3 m for looks and no seams.
   - size: L
 - [ ] M8.P3.T3 — Hull water mask
@@ -76,8 +81,8 @@ plausible head-sea speed loss and surfing downwind.
   - verify: UAT: no water inside the boat at 25° heel in Hs 1.5 m.
   - size: M
 - [ ] M8.P3.T4 — Sea-state settings
-  - files: data/wind/presets.json, game/scripts/settings_panel.gd, game/scenes/settings_panel.tscn, gdext/src/sail_boat.cpp
-  - approach: "Sea" section: wind-sea coupling (fetch slider, on/off), swell Hs, Tp, direction; presets gain sea settings. Changes regenerate h0 on the CPU and re-upload to the GPU.
+  - files: data/wind/presets.json, game/scripts/settings_panel.gd, game/scenes/settings_panel.tscn, gdext/src/sail_boat.cpp, game/tests/test_sea_settings.gd
+  - approach: "Sea" section: wind-sea coupling (fetch slider, on/off), swell Hs, Tp, direction; presets gain sea settings. Changes regenerate h0 on the CPU and re-upload to the GPU. Add `_build_sea_section` via `register_section` beside `_build_wind_section`, extend `apply_preset`, and bind sea properties plus an Hs getter in sail_boat.cpp following the `puff_scale_m` pattern; model the test on game/tests/test_wind_settings.gd.
   - verify: `test_sea_settings.gd` headless: changing swell Hs changes the core spectrum's Hs.
   - size: M
 - [ ] M8.P3.T5 — Physics/visual consistency overlay
@@ -93,3 +98,4 @@ plausible head-sea speed loss and surfing downwind.
 - 2026-11-27 — Sea states calm to ~3 m Hs with swell: user's choice; brings slamming and surfing into scope.
 - 2026-11-27 — No wake or spray: user chose ocean only; whitecaps come from the FFT Jacobian.
 - 2026-11-27 — Spectrum generated once on the CPU, shared with the GPU: keeps physics independent of the GPU (Context rule) while what you see matches what the hull feels.
+- 2026-11-29 — Freshness check: P2.T1 is wiring (the WaterSurface path already exists); P2.T2 split into orbital inflow (P2.T2) and pressure drag/slamming (P2.T4, run before P2.T3). Spanwise foil immersion strips stay out of M8 until /cat-plan applies the pending inbox request.
