@@ -33,6 +33,7 @@ add_library(sailcore STATIC
     src/simulation.cpp
     src/stb_image_impl.cpp
     src/version.cpp
+    src/wave_loads.cpp
     src/wind.cpp
     src/windage.cpp
 )
@@ -90,6 +91,7 @@ if(SAIL_BUILD_TESTS)
         tests/test_version.cpp
         tests/test_wave_hydrostatics.cpp
         tests/test_wave_inflow.cpp
+        tests/test_wave_loads.cpp
         tests/test_wind.cpp
         tests/test_windage.cpp
     )
@@ -100,9 +102,10 @@ if(SAIL_BUILD_TESTS)
     )
     sail_enable_warnings(sailcore_tests)
     sail_optimise_debug(sailcore_tests)
-    doctest_discover_tests(sailcore_tests TEST_SPEC "*;--test-case-exclude=j80_polar*,j80_tack*,j80_gybe*")
-    # The reduced-polar regression, the tack and the gybe simulate minutes of sailing, so they
-    # carry the `slow` label that `ctest -L slow` selects, and it is Release-only (see the test).
+    doctest_discover_tests(sailcore_tests TEST_SPEC "*;--test-case-exclude=j80_polar*,j80_tack*,j80_gybe*,wave_loads_slow*")
+    # The reduced-polar regression, the tack, the gybe and the ten-minute wave-load run simulate
+    # minutes of sailing, so they carry the `slow` label that `ctest -L slow` selects; the polar
+    # regression is Release-only (see the test).
     doctest_discover_tests(sailcore_tests
         TEST_SPEC "j80_polar*"
         TEST_PREFIX "slow."
@@ -113,6 +116,10 @@ if(SAIL_BUILD_TESTS)
         PROPERTIES LABELS slow TIMEOUT 900)
     doctest_discover_tests(sailcore_tests
         TEST_SPEC "j80_gybe*"
+        TEST_PREFIX "slow."
+        PROPERTIES LABELS slow TIMEOUT 900)
+    doctest_discover_tests(sailcore_tests
+        TEST_SPEC "wave_loads_slow*"
         TEST_PREFIX "slow."
         PROPERTIES LABELS slow TIMEOUT 900)
 endif()

@@ -1,0 +1,56 @@
+{
+  "comments": "Wave-induced pressure drag and slamming on the canoe body (hull_physics.obj, keel and rudder excluded: the foil modules already take the water velocity at each foil) for sail::WaveLoadModule. Both act on the unsteady, wave-relative flow only, so that the calibrated calm-water resistance, side force and damping stay where they are. The hull velocity used is the CG's world-vertical velocity plus the world angular velocity's horizontal part (roll and pitch rates) crossed with the arm; the horizontal translation and the yaw rate are left out because the hull resistance, side force and sway and yaw damping already carry them. The water velocity is the ocean's orbital velocity at each wetted point less the horizontal part of the current at the CLR, which the hull force module already applies uniformly. Pressure drag on each wetted (sub)triangle of area A and outward unit normal n is -A [D(w) - D(w0)] n with D(w) = linear*w + quadratic*|w|*w, w = n.(v_hull - u_water) and w0 = n.v_hull, the same with the water still: what DampingModule already does for the hull's own motion in still water is subtracted, so the module only adds the change the moving water makes, and is exactly zero without waves. Slamming is a pressure 0.5*rho*slam_coefficient*(w^2 - threshold^2), w = n.(v_hull - u_water) the normal entry speed, on the wetted area within slam_band_depth of the local surface of every canoe-body triangle entering faster than the threshold, capped per triangle at slam_max_pressure and in total at slam_max_force_weight_ratio times the boat's weight. The band, rather than the cut triangles, keeps the slammed area independent of the mesh resolution. Reference sums for the coefficients, from hull_physics.obj at the sailing equilibrium: wetted canoe-body area 10.81 m^2, sum of A*n_z^2 9.28 m^2, sum of A*|n_z|^3 8.81 m^2; lumped DampingModule heave coefficients at the sailing mass 7448 N*s/m linear and 9931 N*s^2/m^2 quadratic.",
+  "pressure_drag": {
+    "linear": {
+      "value": 200.0,
+      "unit": "N*s/m^3",
+      "source": "estimate, scaled from the lumped heave damping in damping.json",
+      "confidence": "low",
+      "method": "spreading the lumped linear heave damping over the wetted canoe body, 7448 / 9.28 m^2, gives 802 N*s/m^3 for the whole of it in a uniform vertical flow; a quarter is taken because most linear heave damping of a displacement hull is wave radiation, which depends on the hull's own velocity and not on the water's, and only the viscous rest sees the relative flow"
+    },
+    "quadratic": {
+      "value": 560.0,
+      "unit": "N*s^2/m^4",
+      "source": "estimate, scaled from the lumped heave damping in damping.json",
+      "confidence": "low",
+      "method": "the lumped quadratic heave damping over the wetted canoe body in a uniform vertical flow, 9931 / 8.81 m^2, gives 1127 N*s^2/m^4; half is taken, the quadratic term being viscous cross-flow drag of which part sits on the keel and rudder, whose foil modules carry it"
+    }
+  },
+  "slamming": {
+    "coefficient": {
+      "value": 2.0,
+      "unit": "-",
+      "source": "estimate between flat-plate impact and Wagner wedge entry",
+      "confidence": "low",
+      "method": "the pressure coefficient p / (0.5 rho w^2) of a wedge in Wagner theory is (pi/(2 tan beta))^2, about 7 at 30 deg deadrise and far more for flatter sections, but that is the peak at the spray root, a few centimetres wide; averaged over the slam band it is a few times smaller, and 2 is taken"
+    },
+    "threshold_speed": {
+      "value": 0.75,
+      "unit": "m/s",
+      "source": "Ochi (1964) slamming threshold velocity, 0.093 sqrt(g L)",
+      "confidence": "medium",
+      "method": "0.093 * sqrt(9.81 * 6.71 m LWL) = 0.754 m/s, the relative vertical speed below which a ship's bottom re-enters without a slam"
+    },
+    "band_depth": {
+      "value": 0.1,
+      "unit": "m",
+      "source": "estimate",
+      "confidence": "low",
+      "method": "the depth a section entering at a few m/s wets in the few hundredths of a second a slam pressure pulse lasts; it sets how much of the wetted surface near the waterline carries the slam pressure"
+    },
+    "max_pressure": {
+      "value": 23000.0,
+      "unit": "Pa",
+      "source": "order of the ISO 12215-5 bottom design pressure of a 1.8 t sailing craft",
+      "confidence": "low",
+      "method": "the scantling design pressure of the bottom panels, about 20-25 kPa for a boat of this displacement, taken as the largest area-averaged slam pressure"
+    },
+    "max_force_weight_ratio": {
+      "value": 2.0,
+      "unit": "-",
+      "source": "estimate",
+      "confidence": "low",
+      "method": "a displacement sailing boat's slam accelerations stay within about 1-2 g; the total slam force is capped at twice the boat's weight so a coarse step or a deep re-entry cannot give a spike the integrator turns into a launch"
+    }
+  }
+}

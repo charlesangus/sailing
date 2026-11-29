@@ -71,9 +71,10 @@ inline void add_cut_triangle(const Vec3* p, const double* d, Accumulator& acc) {
     }
 }
 
-template <typename DepthAt>
+template <typename VertexDepth, typename DepthAt>
 HydrostaticResult integrate(const TriMesh& mesh, const State& pose, const HydrostaticParams& params,
-                            HydrostaticScratch& scratch, DepthAt depth_at) {
+                            HydrostaticScratch& scratch, VertexDepth vertex_depth,
+                            DepthAt depth_at) {
     const Mat3 rot = pose.rotation();
     const std::size_t nv = mesh.vertices.size();
     scratch.offsets.resize(nv);
@@ -81,7 +82,7 @@ HydrostaticResult integrate(const TriMesh& mesh, const State& pose, const Hydros
     for (std::size_t i = 0; i < nv; ++i) {
         const Vec3 r = rot * (mesh.vertices[i] - params.reference_point);
         scratch.offsets[i] = r;
-        scratch.depths[i] = depth_at(r);
+        scratch.depths[i] = vertex_depth(r, i);
     }
 
     HydrostaticResult result;
@@ -134,13 +135,32 @@ HydrostaticResult compute_hydrostatics(const TriMesh& mesh, const State& pose,
                                        const HydrostaticParams& params,
                                        HydrostaticScratch& scratch) {
     if (const auto* flat = dynamic_cast<const FlatWater*>(&water)) {
+        scratch.has_velocities = false;
         const double head = flat->level() - pose.position.z();
-        return integrate(mesh, pose, params, scratch, [head](const Vec3& r) { return head - r.z(); });
+        const auto depth = [head](const Vec3& r) { return head - r.z(); };
+        return integrate(
+            mesh, pose, params, scratch, [&depth](const Vec3& r, std::size_t) { return depth(r); },
+            depth);
     }
     const Vec3 origin = pose.position;
-    return integrate(mesh, pose, params, scratch, [&water, &origin, t](const Vec3& r) {
+    const auto depth = [&water, &origin, t](const Vec3& r) {
         return water.height(origin.x() + r.x(), origin.y() + r.y(), t) - (origin.z() + r.z());
-    });
+    };
+    if (!scratch.sample_velocities) {
+        scratch.has_velocities = false;
+        return integrate(
+            mesh, pose, params, scratch, [&depth](const Vec3& r, std::size_t) { return depth(r); },
+            depth);
+    }
+    scratch.has_velocities = true;
+    scratch.velocities.resize(mesh.vertices.size());
+    return integrate(
+        mesh, pose, params, scratch,
+        [&water, &origin, &scratch, t](const Vec3& r, std::size_t i) {
+            const Vec3 p = origin + r;
+            return water.height_and_velocity(p, t, scratch.velocities[i]) - p.z();
+        },
+        depth);
 }
 
 HydrostaticResult compute_hydrostatics(const TriMesh& mesh, const State& pose, double water_level,
@@ -164,7 +184,16 @@ void HydrostaticsModule::set_water(std::shared_ptr<const WaterSurface> water) {
 
 void HydrostaticsModule::accumulate(const State& state, double t, Wrench& wrench) {
     last_ = compute_hydrostatics(mesh_, state, *water_, t, params_, scratch_);
+    evaluated_ = true;
+    last_t_ = t;
+    last_position_ = state.position;
+    last_orientation_ = state.orientation;
     wrench += last_.wrench;
+}
+
+bool HydrostaticsModule::evaluated_at(const State& state, double t) const {
+    return evaluated_ && t == last_t_ && state.position == last_position_ &&
+           state.orientation.coeffs() == last_orientation_.coeffs();
 }
 
 }  // namespace sail

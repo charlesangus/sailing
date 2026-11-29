@@ -16,6 +16,14 @@ class WaterSurface {
 public:
     virtual ~WaterSurface() = default;
     virtual double height(double x, double y, double t) const = 0;
+
+    // height(world_point.x(), world_point.y(), t), with the water velocity at `world_point` (world
+    // frame, m/s) written to `velocity`. Surfaces without their own flow give zero; one that has
+    // it overrides this so a single query returns both.
+    virtual double height_and_velocity(const Vec3& world_point, double t, Vec3& velocity) const {
+        velocity = Vec3::Zero();
+        return height(world_point.x(), world_point.y(), t);
+    }
 };
 
 // Still water at a constant level. compute_hydrostatics recognises it and skips the per-vertex
@@ -72,9 +80,16 @@ struct HydrostaticResult {
 };
 
 // Per-vertex working storage. Reuse one across calls on the same mesh to avoid allocating.
+// After a call, `offsets` holds each vertex's world-frame offset from the reference point and
+// `depths` its depth below the surface (negative above it).
 struct HydrostaticScratch {
     std::vector<Vec3> offsets;
     std::vector<double> depths;
+    // Set to request the water velocity at every vertex. It is filled, and `has_velocities` set,
+    // only for a surface other than FlatWater, still water being implied otherwise.
+    bool sample_velocities = false;
+    bool has_velocities = false;
+    std::vector<Vec3> velocities;
 };
 
 // Integrates hydrostatic pressure rho*g*depth over the wetted part of a closed, outward-wound
@@ -113,6 +128,15 @@ public:
 
     // A null `water` means flat water at z = 0.
     void set_water(std::shared_ptr<const WaterSurface> water);
+    const WaterSurface& water() const { return *water_; }
+
+    // Per-vertex offsets, depths and, when sampling is on, water velocities of the latest
+    // accumulate() call, for modules that reuse its surface queries.
+    const HydrostaticScratch& scratch() const { return scratch_; }
+    void set_velocity_sampling(bool on) { scratch_.sample_velocities = on; }
+
+    // Whether the latest accumulate() call was at exactly this state and time.
+    bool evaluated_at(const State& state, double t) const;
 
 private:
     TriMesh mesh_;
@@ -120,6 +144,10 @@ private:
     std::shared_ptr<const WaterSurface> water_;
     HydrostaticScratch scratch_;
     HydrostaticResult last_;
+    bool evaluated_ = false;
+    double last_t_ = 0.0;
+    Vec3 last_position_ = Vec3::Zero();
+    Quat last_orientation_ = Quat::Identity();
 };
 
 }  // namespace sail

@@ -24,6 +24,7 @@
 #include "sail/sails.hpp"
 #include "sail/sheets.hpp"
 #include "sail/simulation.hpp"
+#include "sail/wave_loads.hpp"
 #include "sail/wind.hpp"
 #include "sail/windage.hpp"
 
@@ -62,9 +63,9 @@ private:
     std::shared_ptr<ocean::OceanHeightfield> ocean_;
 };
 
-// A boat dossier assembled into the whole sailing boat: gravity, hydrostatics, damping, canoe-body
-// hull forces, keel, rudder, a body-x thrust (zero until set), the sheet controller, the sail set
-// and the windage, all about the sailing configuration's CG, in flat still water, with the crew
+// A boat dossier assembled into the whole sailing boat: gravity, hydrostatics, the wave loads,
+// damping, canoe-body hull forces, keel, rudder, a body-x thrust (zero until set), the sheet
+// controller, the sail set and the windage, all about the sailing configuration's CG, in flat still water, with the crew
 // controller moving the crew mass, and with a bathymetry the seabed contact. Only the sailing
 // configuration is offered because the hull forces take their displacement, CLR and sinkage from
 // hull_hydro.json conditions.sailing. The wind is a parameter, calm until set_wind(). The modules
@@ -95,6 +96,8 @@ public:
     HydrostaticsModule& hydrostatics() { return hydrostatics_; }
     const HydrostaticsModule& hydrostatics() const { return hydrostatics_; }
     DampingModule& damping() { return damping_; }
+    WaveLoadModule& wave_loads() { return wave_loads_; }
+    const WaveLoadModule& wave_loads() const { return wave_loads_; }
     HullForceModule& hull() { return hull_; }
     const HullForceModule& hull() const { return hull_; }
     Appendages& appendages() { return appendages_; }
@@ -115,8 +118,9 @@ public:
     // evaluate() at once and in the Simulation from the next start(). reset() keeps it.
     void set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean);
 
-    // The water velocity the hull and both foils see; null is still water. set_ocean() installs
-    // the heightfield here, replacing any current set before it.
+    // The water velocity the hull and both foils see, and that the wave loads take as already
+    // applied at the CLR; null is still water. set_ocean() installs the heightfield here,
+    // replacing any current set before it.
     void set_water_current(std::shared_ptr<const WaterCurrent> current);
 
     SailSet& sails() { return sails_; }
@@ -205,7 +209,7 @@ public:
 
     // A new Simulation from `initial` with every module registered, replacing any earlier one: the
     // sheet controller first, so it trims the sails before they are evaluated, then gravity,
-    // hydrostatics, damping, hull, keel, rudder, thrust, the grounding when there is a bathymetry,
+    // hydrostatics, the wave loads, damping, hull, keel, rudder, thrust, the grounding when there is a bathymetry,
     // and with aero on the sails and the windage. The crew goes back to the centreline, or to
     // lateral position `crew_y` (clamped to the hiking range), the crew controller is reset there,
     // the jib crew is reset and the sheet controller is reset with the reef at its control's value.
@@ -231,6 +235,7 @@ private:
     OceanAdvanceModule ocean_advance_;
     DampingModule damping_;
     HullForceModule hull_;
+    WaveLoadModule wave_loads_;
     Appendages appendages_;
     BodyThrustModule thrust_;
     GroundingModule grounding_;

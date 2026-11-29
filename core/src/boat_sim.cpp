@@ -30,6 +30,14 @@ TowComponent resolve(const Vec3& force_world, const Vec3& d, const Vec3& n) {
     return c;
 }
 
+WaveLoadParams wave_load_params(const std::filesystem::path& boat_dir, const BoatHydrostatics& hydro,
+                                const HullForceParams& hull, double mass) {
+    WaveLoadParams p = load_wave_load_params(boat_dir, mass);
+    p.triangle_count = hydro.hull_triangles;
+    p.current_reference_point = hull.clr_point;
+    return p;
+}
+
 GroundingParams grounding_params(const Vec3& cg, double mass) {
     GroundingParams p;
     p.reference_point = cg;
@@ -92,6 +100,7 @@ BoatSim::BoatSim(const std::filesystem::path& boat_dir, std::shared_ptr<const Fo
       damping_(load_damping(model_)),
       hull_(resistance_model(boat_dir, options.resistance),
             load_hull_force_params(model_)),
+      wave_loads_(hydrostatics_, wave_load_params(boat_dir, hydro_, hull_.params(), body_.mass)),
       appendages_(section, section, boat_dir, model_.cg()),
       grounding_(load_contact_points(boat_dir), grounding_params(model_.cg(), body_.mass),
                  options.bathymetry),
@@ -134,6 +143,7 @@ void BoatSim::set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean) {
 
 void BoatSim::set_water_current(std::shared_ptr<const WaterCurrent> current) {
     hull_.set_current(current);
+    wave_loads_.set_current(current);
     appendages_.set_current(std::move(current));
 }
 
@@ -153,6 +163,7 @@ Wrench BoatSim::evaluate(const State& state, double t) {
     if (aero_) sheets_.accumulate(state, t, w);
     gravity_.accumulate(state, t, w);
     hydrostatics_.accumulate(state, t, w);
+    wave_loads_.accumulate(state, t, w);
     damping_.accumulate(state, t, w);
     hull_.accumulate(state, t, w);
     appendages_.keel().accumulate(state, t, w);
@@ -269,6 +280,7 @@ Simulation& BoatSim::start_with_crew(const State& initial) {
     if (aero_) sim_->add_module(sheets_);
     sim_->add_module(gravity_);
     sim_->add_module(hydrostatics_);
+    sim_->add_module(wave_loads_);
     sim_->add_module(damping_);
     sim_->add_module(hull_);
     appendages_.add_to(*sim_);

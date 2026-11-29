@@ -401,6 +401,13 @@ double OceanHeightfield::height(double x, double y, double t) const {
     return evaluate(x, y, t, 0.0, false).height;
 }
 
+double OceanHeightfield::height_and_velocity(const Vec3& world_point, double t,
+                                             Vec3& velocity) const {
+    const WaveSample s = evaluate(world_point.x(), world_point.y(), t, world_point.z(), true);
+    velocity = s.velocity;
+    return s.height;
+}
+
 Vec3 OceanHeightfield::velocity(const Vec3& world_point, double t) const {
     return evaluate(world_point.x(), world_point.y(), t, world_point.z(), true).velocity;
 }

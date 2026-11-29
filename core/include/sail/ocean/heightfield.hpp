@@ -62,6 +62,7 @@ public:
     WaveSample sample(double x, double y, double t, double z = 0.0) const;
 
     double height(double x, double y, double t) const override;
+    double height_and_velocity(const Vec3& world_point, double t, Vec3& velocity) const override;
     Vec3 velocity(const Vec3& world_point, double t) const override;
 
     // rad/m, the variance-weighted mean |k| of a cascade, which sets its depth decay exp(k z).
