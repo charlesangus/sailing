@@ -19,6 +19,7 @@
 #include "sail/hull_resistance.hpp"
 #include "sail/hydrostatics.hpp"
 #include "sail/mass_model.hpp"
+#include "sail/ocean/heightfield.hpp"
 #include "sail/rigid_body.hpp"
 #include "sail/sails.hpp"
 #include "sail/sheets.hpp"
@@ -46,6 +47,19 @@ public:
 
 private:
     double thrust_ = 0.0;
+};
+
+// Steps an ocean heightfield to the time of each force evaluation. It adds no force; registered
+// ahead of the force modules so they see the surface at that time.
+class OceanAdvanceModule final : public ForceModule {
+public:
+    void accumulate(const State&, double t, Wrench&) override {
+        if (ocean_) ocean_->advance_to(t);
+    }
+    void set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean) { ocean_ = std::move(ocean); }
+
+private:
+    std::shared_ptr<ocean::OceanHeightfield> ocean_;
 };
 
 // A boat dossier assembled into the whole sailing boat: gravity, hydrostatics, damping, canoe-body
@@ -94,6 +108,12 @@ public:
     // The seabed for evaluate() at once and for the Simulation from the next start(); null for
     // none. reset() keeps it.
     void set_bathymetry(std::shared_ptr<const Bathymetry> bathymetry);
+
+    const std::shared_ptr<ocean::OceanHeightfield>& ocean() const { return ocean_; }
+    // Makes `ocean` the free surface the hydrostatics integrate over and has every force
+    // evaluation advance it to that time first; null goes back to flat water. Effective in
+    // evaluate() at once and in the Simulation from the next start(). reset() keeps it.
+    void set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean);
 
     SailSet& sails() { return sails_; }
     const SailSet& sails() const { return sails_; }
@@ -203,6 +223,8 @@ private:
     HydrostaticParams params_;
     GravityModule gravity_;
     HydrostaticsModule hydrostatics_;
+    std::shared_ptr<ocean::OceanHeightfield> ocean_;
+    OceanAdvanceModule ocean_advance_;
     DampingModule damping_;
     HullForceModule hull_;
     Appendages appendages_;

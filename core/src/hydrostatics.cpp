@@ -158,6 +158,10 @@ HydrostaticsModule::HydrostaticsModule(TriMesh mesh, HydrostaticParams params,
     scratch_.depths.resize(mesh_.vertices.size());
 }
 
+void HydrostaticsModule::set_water(std::shared_ptr<const WaterSurface> water) {
+    water_ = water ? std::move(water) : std::make_shared<const FlatWater>(0.0);
+}
+
 void HydrostaticsModule::accumulate(const State& state, double t, Wrench& wrench) {
     last_ = compute_hydrostatics(mesh_, state, *water_, t, params_, scratch_);
     wrench += last_.wrench;

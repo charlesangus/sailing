@@ -125,6 +125,12 @@ void BoatSim::set_bathymetry(std::shared_ptr<const Bathymetry> bathymetry) {
     grounding_.set_seabed(std::move(bathymetry));
 }
 
+void BoatSim::set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean) {
+    ocean_ = std::move(ocean);
+    ocean_advance_.set_ocean(ocean_);
+    hydrostatics_.set_water(ocean_);
+}
+
 void BoatSim::set_controls(const Controls& controls) {
     appendages_.set_controls(controls);
     sheets_.set_controls(controls);
@@ -137,6 +143,7 @@ void BoatSim::set_jib_crew_mode(JibCrewMode mode) {
 
 Wrench BoatSim::evaluate(const State& state, double t) {
     Wrench w;
+    ocean_advance_.accumulate(state, t, w);
     if (aero_) sheets_.accumulate(state, t, w);
     gravity_.accumulate(state, t, w);
     hydrostatics_.accumulate(state, t, w);
@@ -252,6 +259,7 @@ Simulation& BoatSim::start_with_crew(const State& initial) {
     sheets_.reset(sheets_.controls().reef);
     jib_crew_.reset();
     sim_.emplace(body_, initial);
+    if (ocean_) sim_->add_module(ocean_advance_);
     if (aero_) sim_->add_module(sheets_);
     sim_->add_module(gravity_);
     sim_->add_module(hydrostatics_);

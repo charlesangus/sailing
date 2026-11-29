@@ -88,6 +88,7 @@ if(SAIL_BUILD_TESTS)
         tests/test_sheets.cpp
         tests/test_spectrum.cpp
         tests/test_version.cpp
+        tests/test_wave_hydrostatics.cpp
         tests/test_wind.cpp
         tests/test_windage.cpp
     )

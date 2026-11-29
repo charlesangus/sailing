@@ -111,6 +111,9 @@ public:
     // Simulation::set_body.
     void set_reference_point(const Vec3& point) { params_.reference_point = point; }
 
+    // A null `water` means flat water at z = 0.
+    void set_water(std::shared_ptr<const WaterSurface> water);
+
 private:
     TriMesh mesh_;
     HydrostaticParams params_;
