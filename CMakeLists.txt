@@ -51,6 +51,20 @@ add_library(sail_stb INTERFACE)
 target_include_directories(sail_stb SYSTEM INTERFACE ${stb_SOURCE_DIR})
 add_library(stb::image ALIAS sail_stb)
 
+# pocketfft's header-only C++ branch runs the physics cascades' inverse FFTs on the CPU.
+FetchContent_Declare(
+    pocketfft
+    URL https://github.com/mreineck/pocketfft/archive/c90e55b3d529f8efa40ed01a20de22405f45fc65.tar.gz
+    URL_HASH SHA256=2d90016da31a8cc1dd0ac0c89c1f2fb55df8f4ccc3f0386dcfbad09ac6d1c3ba
+    SOURCE_SUBDIR sail-headers-only
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(pocketfft)
+add_library(sail_pocketfft INTERFACE)
+target_include_directories(sail_pocketfft SYSTEM INTERFACE ${pocketfft_SOURCE_DIR})
+target_compile_definitions(sail_pocketfft INTERFACE POCKETFFT_NO_MULTITHREADING)
+add_library(pocketfft::pocketfft ALIAS sail_pocketfft)
+
 # Applied per target so third-party code fetched above never sees -Werror.
 function(sail_enable_warnings target)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)

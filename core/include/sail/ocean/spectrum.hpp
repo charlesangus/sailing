@@ -106,7 +106,8 @@ struct CascadeBand {
 std::array<CascadeBand, kCascadeCount> cascade_bands(const CascadeLayout& layout);
 
 // Initial complex amplitudes h0(k) of every cascade, for the surface
-// h(x, t) = sum_k [h0(k) e^(i omega t) + conj(h0(-k)) e^(-i omega t)] e^(i k.x).
+// h(x, t) = sum_k [h0(k) e^(-i omega t) + conj(h0(-k)) e^(i omega t)] e^(i k.x), so each wave
+// travels along its k.
 // Cell (row, col) of a cascade is wavenumber ((col - N/2) dk, (row - N/2) dk), N =
 // kCascadeResolution, x east along a row, y north down the rows; the central sub-block is rows and
 // cols [N/2 - kPhysicsBlock/2, N/2 + kPhysicsBlock/2). Each cell carries a fixed magnitude

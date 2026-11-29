@@ -25,6 +25,7 @@ add_library(sailcore STATIC
     src/hydrostatics.cpp
     src/mass_model.cpp
     src/mesh.cpp
+    src/ocean/heightfield.cpp
     src/ocean/spectrum.cpp
     src/rigid_body.cpp
     src/sails.cpp
@@ -40,7 +41,7 @@ target_include_directories(sailcore
     PUBLIC include
     PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
-target_link_libraries(sailcore PUBLIC Eigen3::Eigen PRIVATE nlohmann_json::nlohmann_json stb::image)
+target_link_libraries(sailcore PUBLIC Eigen3::Eigen PRIVATE nlohmann_json::nlohmann_json pocketfft::pocketfft stb::image)
 target_compile_features(sailcore PUBLIC cxx_std_20)
 set_target_properties(sailcore PROPERTIES POSITION_INDEPENDENT_CODE ON)
 sail_enable_warnings(sailcore)
@@ -70,6 +71,7 @@ if(SAIL_BUILD_TESTS)
         tests/test_grounding.cpp
         tests/test_gusts.cpp
         tests/test_harness.cpp
+        tests/test_heightfield.cpp
         tests/test_hull_forces.cpp
         tests/test_hull_resistance.cpp
         tests/test_hydrostatics.cpp
