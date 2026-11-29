@@ -57,7 +57,7 @@ plausible head-sea speed loss and surfing downwind.
   - approach: Kerner part 2 as a new force module: per-submerged-triangle pressure drag from the normal component of velocity relative to the water (including orbital velocity from the `WaterCurrent`) with linear+quadratic coefficients; slamming force on triangles whose submerged area rises fast, capped. Zero at Hs 0 in steady flat-water motion so the calibrated polar is unchanged.
   - verify: doctest: 10 simulated minutes at Hs 3 m with a fixed tiller has no NaN and bounded energy; slamming peaks are capped; flat-water steady sailing force unchanged.
   - size: L
-- [ ] M8.P2.T5 — Wave force diagnostics
+- [x] M8.P2.T5 — Wave force diagnostics
   - files: cli/cmd_polar.cpp, core/include/sail/boat_sim.hpp, core/src/boat_sim.cpp (only if a per-module force accessor is missing)
   - approach: In `sail_in_waves`, log over the averaging window each force module's mean force along track and across, and mean pitch/yaw moment, plus the rigid-body gyroscopic/Coriolis term's, to stderr or a `--diag <csv>` file; add `--no-wave-current` (ocean surface on, `set_water_current(nullptr)`). Purpose: locate the ~250–400 N mean force along the wave travel direction that makes the boat lose ~60% of its speed close-hauled in Hs 1 m head seas (docs/calibration/waves.md).
   - verify: Without wave flags, `sailsim polar` output is byte-identical; with `--hs 1 --tp 4.25 --beat --tws 16 --diag` the per-module means print and sum to the total within float noise.
