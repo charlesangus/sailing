@@ -42,7 +42,7 @@ plausible head-sea speed loss and surfing downwind.
 
 ## Phase 8.2: Physics coupling
 
-- [ ] M8.P2.T1 — Wave-relative hydrostatics
+- [x] M8.P2.T1 — Wave-relative hydrostatics
   - files: core/include/sail/boat_sim.hpp, core/src/boat_sim.cpp, core/src/hydrostatics.cpp (only if needed), core/tests/test_hydrostatics.cpp, gdext/src/sail_boat.cpp
   - approach: Per-vertex Kerner clipping against a `WaterSurface` and the `FlatWater` fast path already exist (core/src/hydrostatics.cpp ~133-143), but BoatSim constructs `HydrostaticsModule` with no surface. Add `BoatSim::set_water_surface(std::shared_ptr<const WaterSurface>)` that injects the heightfield into hydrostatics, and expose it from the GDExtension. Add the Hs-0 regression and the long-swell heave-phase test.
   - verify: doctest: Hs 0 gives results identical to M3's (bitwise or within 1e-9); in a single long swell the boat's heave follows the wave elevation with the expected phase at a wavelength ≫ LWL.
