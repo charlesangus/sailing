@@ -32,6 +32,10 @@
 - refs: M7
 - Follow-up from M7 - Wind Field and Tacking review (PR #7, finding 2, deferred): the tack gate is not fully met. (a) The sim points ~3–4° higher than real (beat heading ~36.4° off the true wind at TWS 10), so tacks turn through ~73° and are short (5.4 s vs 6–10 s); pointing is a polar/sail-model question (the certificate's beat angle is 0.6–1° tighter than the sim on course TWA, so the heading gap is leeway-related — check leeway/side force at the beat). (b) TWS 10 sail-force timing gates (side force zero-crossing 0.92 s after head-to-wind vs 0.2–0.5 s, low thrust 4.3 s vs 1.9–2.6 s) are beyond a first-order lag; Masuyama 2008's AWA-scheduled stage model (docs/calibration/tack-targets.md) would be the next step. (c) TWS 6/16 bands are assumptions; one or two metrics sit just outside.
 
+### 2026-11-29T14:30:00Z — change-request
+- refs: none
+- Follow-up from M8 - FFT Ocean and Waves (M8.P1.T2): ocean physics costs ~8% of one core in real time (budget asserted at 10%), dominated by 3187 per-vertex `WaterSurface::height` calls per 200 Hz step, 75% of them on the 2385-vertex appendage mesh (data/boats/j80/appendages.obj) that is almost always fully submerged. To get under ~5%: add a batched height query used by compute_hydrostatics so lookups overlap, and/or skip or decimate appendage vertices well below the surface (e.g. a per-mesh bounding test against the wave crest height).
+
 ## Applied
 
 - 2026-11-28 — M4 heel-frame added mass, M4 7 kn turn limit cycle and the M6 UAT heel-yaw gust round-up folded into M7 - Wind Field and Tacking (M7.P2.T0, M7.P3.T3, M7.P1.T2).
