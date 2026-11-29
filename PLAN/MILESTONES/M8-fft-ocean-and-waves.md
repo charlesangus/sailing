@@ -47,7 +47,7 @@ plausible head-sea speed loss and surfing downwind.
   - approach: Per-vertex Kerner clipping against a `WaterSurface` and the `FlatWater` fast path already exist (core/src/hydrostatics.cpp ~133-143), but BoatSim constructs `HydrostaticsModule` with no surface. Add `BoatSim::set_water_surface(std::shared_ptr<const WaterSurface>)` that injects the heightfield into hydrostatics, and expose it from the GDExtension. Add the Hs-0 regression and the long-swell heave-phase test.
   - verify: doctest: Hs 0 gives results identical to M3's (bitwise or within 1e-9); in a single long swell the boat's heave follows the wave elevation with the expected phase at a wavelength ≫ LWL.
   - size: M
-- [ ] M8.P2.T2 — Orbital velocity in hull and foil inflow
+- [x] M8.P2.T2 — Orbital velocity in hull and foil inflow
   - files: core/include/sail/boat_sim.hpp, core/src/boat_sim.cpp, core/src/hull_forces.cpp, core/src/appendages.cpp, core/tests/test_appendages.cpp (or the existing foil/hull-forces test file)
   - approach: Hull forces (core/src/hull_forces.cpp ~119) and keel/rudder inflow (core/src/appendages.cpp ~125, ~133) already read `WaterCurrent::velocity`, but nothing injects a current (only `StillWater`). Have BoatSim pass the heightfield as the `WaterCurrent` alongside the surface from P2.T1, so surfing and wave-induced yaw emerge. Foils keep their single quarter-chord sample; spanwise immersion strips are not part of this task.
   - verify: doctest: with a uniform imposed current the keel/rudder inflow and hull relative velocity shift by exactly that current; at Hs 0 keel and rudder forces are unchanged from before.
