@@ -204,36 +204,36 @@ sail::Mat3 heading_frame(const sail::Mat3& r) {
     return world_to_heading * r;
 }
 
-// Adds to `means`, ahead of the step, each module's wrench at `before`, the integrator's
-// gyroscopic term and their total.
-void record_forces(sail::BoatSim& boat, const sail::State& before, double t, DiagMeans& means) {
-    const sail::Mat3 r = before.rotation();
-    const sail::Mat3 frame = heading_frame(r);
+// Adds to `means`, ahead of the step, each module's wrench at `before`, and returns their sum.
+sail::Wrench record_forces(sail::BoatSim& boat, const sail::State& before, double t,
+                           DiagMeans& means) {
+    const sail::Mat3 frame = heading_frame(before.rotation());
     sail::Wrench total;
     boat.evaluate_each(before, t, [&](const char* name, const sail::Wrench& w) {
         means.add(name, frame, w.force, w.moment);
         total += w;
     });
-    const sail::BodyProperties& body = boat.simulation().body();
-    sail::Vec6 nu;
-    nu << before.linear_velocity, before.angular_velocity;
-    const sail::Mat6 m = body.generalised_mass(r);
-    const sail::Vec6 gyro = -sail::gyroscopic(m, nu) + sail::heel_force(body, r, nu);
-    means.add("gyro", frame, gyro.head<3>(), gyro.tail<3>());
-    means.add("total", frame, total.force + gyro.head<3>(), total.moment + gyro.tail<3>());
+    return total;
 }
 
-// Adds, after the step, the generalised mass times the acceleration it produced, and counts the
-// sample.
-void record_inertia(const sail::BodyProperties& body, const sail::State& before,
-                    const sail::State& after, double dt, DiagMeans& means) {
+// Adds, after the step, the integrator's inertial term in the flow the step used, its total with
+// the modules' `forces`, and the generalised mass times the acceleration it produced, and counts
+// the sample.
+void record_inertia(const sail::Simulation& sim, const sail::State& before,
+                    const sail::Wrench& forces, double dt, DiagMeans& means) {
+    const sail::BodyProperties& body = sim.body();
+    const sail::State& after = sim.state();
     const sail::Mat3 r = before.rotation();
+    const sail::Mat3 frame = heading_frame(r);
     sail::Vec6 nu;
     nu << before.linear_velocity, before.angular_velocity;
+    const sail::Vec6 gyro = sail::inertial_force(body, r, nu, sim.last_flow());
+    means.add("gyro", frame, gyro.head<3>(), gyro.tail<3>());
+    means.add("total", frame, forces.force + gyro.head<3>(), forces.moment + gyro.tail<3>());
     sail::Vec6 next;
     next << after.linear_velocity, after.angular_velocity;
     const sail::Vec6 inertia = (body.generalised_mass(r) * (next - nu)) / dt;
-    means.add("inertia", heading_frame(r), inertia.head<3>(), inertia.tail<3>());
+    means.add("inertia", frame, inertia.head<3>(), inertia.tail<3>());
     means.finish_sample();
 }
 
@@ -287,10 +287,11 @@ WaveStats sail_window(sail::BoatSim& boat, const PolarPointRequest& request,
         const double t = sim.time();
         boat.step_crew(dt);
         const bool record = diag && step >= warmup_steps;
-        if (record) record_forces(boat, before, t, *diag);
+        sail::Wrench forces;
+        if (record) forces = record_forces(boat, before, t, *diag);
         sim.step();
         const sail::State& after = sim.state();
-        if (record) record_inertia(sim.body(), before, after, dt, *diag);
+        if (record) record_inertia(sim, before, forces, dt, *diag);
         const sail::Mat3 r = after.rotation();
         const sail::Vec3 v = after.world_linear_velocity();
         const double speed = std::hypot(v.x(), v.y());

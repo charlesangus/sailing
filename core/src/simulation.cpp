@@ -54,8 +54,28 @@ void Simulation::step() {
     const double t = time();
     for (ForceModule* module : modules_) module->accumulate(current_, t, wrench);
     previous_ = current_;
-    integrate_step(body_, wrench, kFixedDt, current_);
+    sample_flow(t);
+    integrate_step(body_, wrench, kFixedDt, current_, flow_);
     ++step_count_;
+}
+
+void Simulation::sample_flow(double t) {
+    if (!water_) {
+        flow_ = WaterFlow{};
+        return;
+    }
+    const Vec3 v = water_->velocity(current_.position + current_.orientation * current_point_, t);
+    flow_.velocity = v;
+    flow_.acceleration = has_last_current_ ? ((v - last_current_) / kFixedDt).eval() : Vec3::Zero();
+    last_current_ = v;
+    has_last_current_ = true;
+}
+
+void Simulation::set_water_current(std::shared_ptr<const WaterCurrent> current,
+                                   const Vec3& point) {
+    water_ = std::move(current);
+    current_point_ = point;
+    has_last_current_ = false;
 }
 
 void Simulation::set_body(const BodyProperties& body, const Vec3& cg_shift) {

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "sail/rigid_body.hpp"
+#include "sail/water_current.hpp"
 
 namespace sail {
 
@@ -73,7 +74,22 @@ public:
     // and linear velocity by omega x cg_shift, in both state() and previous_state().
     void set_body(const BodyProperties& body, const Vec3& cg_shift = Vec3::Zero());
 
+    // The water the integrator takes the added-mass terms relative to, sampled at body-frame
+    // offset `point` from the CG after the modules have run, so that an ocean a module advances is
+    // at the step's time; null is still water. Each step passes integrate_step its velocity there
+    // and, from the second step on, its rate along the path, the backward difference of the
+    // samples one step apart, so the history restarts here.
+    void set_water_current(std::shared_ptr<const WaterCurrent> current,
+                           const Vec3& point = Vec3::Zero());
+    // Moves the sampling point, body frame from the CG, keeping the history: after set_body, a
+    // hull-fixed point keeps its world position.
+    void set_water_current_point(const Vec3& point) { current_point_ = point; }
+    // The flow the latest fixed step used.
+    const WaterFlow& last_flow() const { return flow_; }
+
 private:
+    void sample_flow(double t);
+
     BodyProperties body_;
     State current_;
     State previous_;
@@ -81,6 +97,11 @@ private:
     std::vector<std::unique_ptr<ForceModule>> owned_;
     std::int64_t accumulator_ns_ = 0;
     std::uint64_t step_count_ = 0;
+    std::shared_ptr<const WaterCurrent> water_;
+    Vec3 current_point_ = Vec3::Zero();
+    Vec3 last_current_ = Vec3::Zero();
+    bool has_last_current_ = false;
+    WaterFlow flow_;
 };
 
 }  // namespace sail

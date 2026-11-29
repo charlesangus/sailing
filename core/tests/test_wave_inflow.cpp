@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <memory>
@@ -120,4 +121,56 @@ TEST_CASE("wave_inflow: a zero-Hs ocean leaves hull and foil forces and the run 
     CHECK(calm.orientation.coeffs().isApprox(flat.orientation.coeffs(), 1e-9));
     CHECK((calm.linear_velocity - flat.linear_velocity).norm() <= 1e-9);
     CHECK((calm.angular_velocity - flat.angular_velocity).norm() <= 1e-9);
+}
+
+TEST_CASE("wave_inflow: a uniform current shifts the integrated hull, foil and rigid-body motion") {
+    auto boat = make_boat();
+    boat->reset();
+    boat->set_aero(false);
+    State state = boat->equilibrium().pose;
+    state.orientation = state.orientation * Eigen::Quaterniond(Eigen::AngleAxisd(0.3, Vec3::UnitZ()));
+    state.angular_velocity = Vec3(0.05, 0.02, 0.1);
+    state.linear_velocity = Vec3(2.0, 0.3, 0.05);
+    const Vec3 current(0.4, -0.7, 0.0);
+    constexpr double dt = sail::Simulation::kFixedDt;
+    CHECK(boat->body().pitch_munk_correction > 0.0);
+
+    const auto relative = [](const State& s, const Vec3& c) {
+        sail::Vec6 nu;
+        nu << s.linear_velocity - s.rotation().transpose() * c, s.angular_velocity;
+        return nu;
+    };
+
+    State moving = state;
+    moving.linear_velocity += state.rotation().transpose() * current;
+    boat->set_water_current(std::make_shared<UniformCurrent>(current));
+    sail::Simulation& with_current = boat->start(moving);
+    std::vector<sail::Vec6> rates_current;
+    std::vector<State> states_current;
+    for (int i = 0; i < 100; ++i) {
+        const sail::Vec6 before = relative(with_current.state(), current);
+        with_current.step();
+        rates_current.push_back((relative(with_current.state(), current) - before) / dt);
+        states_current.push_back(with_current.state());
+    }
+
+    boat->set_water_current(nullptr);
+    sail::Simulation& still = boat->start(state);
+    double worst_rate = 0.0;
+    double largest_rate = 0.0;
+    for (int i = 0; i < 100; ++i) {
+        const sail::Vec6 before = relative(still.state(), Vec3::Zero());
+        still.step();
+        const sail::Vec6 rate = (relative(still.state(), Vec3::Zero()) - before) / dt;
+        worst_rate = std::max(worst_rate,
+                              (rate - rates_current[static_cast<std::size_t>(i)]).cwiseAbs().maxCoeff());
+        largest_rate = std::max(largest_rate, rate.cwiseAbs().maxCoeff());
+    }
+    const State& end_current = states_current.back();
+    const State& end_still = still.state();
+    MESSAGE("largest acceleration " << largest_rate << ", worst difference " << worst_rate);
+    CHECK(largest_rate > 0.1);
+    CHECK(worst_rate <= 1e-9);
+    CHECK((end_current.position - end_still.position - 100 * dt * current).norm() <= 1e-9);
+    CHECK(end_current.orientation.coeffs().isApprox(end_still.orientation.coeffs(), 1e-12));
 }

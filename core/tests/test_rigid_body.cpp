@@ -398,3 +398,167 @@ TEST_CASE("heel-dependent added mass stays finite where the scale table reaches 
     CHECK(s.angular_velocity.allFinite());
     CHECK(s.orientation.coeffs().allFinite());
 }
+
+namespace {
+
+sail::Vec6 stacked(const State& s) {
+    sail::Vec6 nu;
+    nu << s.linear_velocity, s.angular_velocity;
+    return nu;
+}
+
+State tumbling_state() {
+    State s;
+    s.position = Vec3(1.0, -2.0, 0.3);
+    s.orientation = sail::Quat(Eigen::AngleAxisd(0.4, Vec3::UnitZ()) *
+                               Eigen::AngleAxisd(0.35, Vec3::UnitX()) *
+                               Eigen::AngleAxisd(-0.05, Vec3::UnitY()));
+    s.linear_velocity = Vec3(3.2, 0.4, -0.25);
+    s.angular_velocity = Vec3(0.3, -0.2, 0.15);
+    return s;
+}
+
+Wrench test_wrench() {
+    Wrench w;
+    w.force = Vec3(-400.0, 1500.0, -900.0);
+    w.moment = Vec3(2500.0, -1800.0, 600.0);
+    return w;
+}
+
+}  // namespace
+
+TEST_CASE("rigid_body: a uniform constant current is the Galilean shift of the body velocity") {
+    for (const double fraction : {0.0, 0.5}) {
+        for (const bool heeled : {false, true}) {
+            CAPTURE(fraction);
+            CAPTURE(heeled);
+            BodyProperties body = heeling_body();
+            if (!heeled) body.heel_scale.clear();
+            body.pitch_munk_correction = fraction;
+            const Vec3 c(0.6, -0.9, 0.2);
+            const double dt = Simulation::kFixedDt;
+
+            State moving = tumbling_state();
+            moving.linear_velocity += moving.rotation().transpose() * c;
+            sail::WaterFlow flow;
+            flow.velocity = c;
+            State shifted = tumbling_state();
+            const sail::Vec6 before = stacked(shifted);
+
+            sail::integrate_step(body, test_wrench(), dt, moving, flow);
+            sail::integrate_step(body, test_wrench(), dt, shifted);
+
+            sail::Vec6 relative = stacked(moving);
+            relative.head<3>() -= moving.rotation().transpose() * c;
+            const sail::Vec6 relative_rate = (relative - before) / dt;
+            const sail::Vec6 shifted_rate = (stacked(shifted) - before) / dt;
+            CHECK(shifted_rate.norm() > 0.1);
+            CHECK((relative_rate - shifted_rate).cwiseAbs().maxCoeff() <= 1e-9);
+            CHECK(moving.orientation.coeffs().isApprox(shifted.orientation.coeffs(), 1e-14));
+            CHECK((moving.position - shifted.position - dt * c).norm() <= 1e-12);
+        }
+    }
+}
+
+TEST_CASE("rigid_body: in a current, C_rb acts on the absolute and C_A on the relative velocity") {
+    BodyProperties body = heeling_body();
+    body.heel_scale.clear();
+    const State s = tumbling_state();
+    const sail::Mat3 r = s.rotation();
+    sail::WaterFlow flow;
+    flow.velocity = Vec3(0.6, -0.9, 0.2);
+    flow.acceleration = Vec3(0.8, 0.3, -1.1);
+
+    // Fossen (2011) ch. 10: M_rb nu' + C_rb(nu) nu + M_A nu_r' + C_A(nu_r) nu_r = tau, with the
+    // body-frame current rate nu_c' = (R^T a - omega x R^T V, 0).
+    const sail::Vec6 nu = stacked(s);
+    const Vec3 v = s.linear_velocity;
+    const Vec3 w = s.angular_velocity;
+    const Vec3 vc = r.transpose() * flow.velocity;
+    sail::Vec6 nu_r = nu;
+    nu_r.head<3>() -= vc;
+    sail::Vec6 nu_c_rate = sail::Vec6::Zero();
+    nu_c_rate.head<3>() = r.transpose() * flow.acceleration - w.cross(vc);
+    sail::Vec6 c_rb;
+    c_rb << body.mass * w.cross(v), w.cross(body.inertia * w);
+    const Wrench wrench = test_wrench();
+    sail::Vec6 tau;
+    tau << wrench.force, wrench.moment;
+    const sail::Vec6 rhs = tau - c_rb - sail::gyroscopic(body.added_mass, nu_r) +
+                           body.added_mass * nu_c_rate;
+    const sail::Vec6 expected = body.generalised_mass().ldlt().solve(rhs);
+
+    State stepped = s;
+    const double dt = 1e-6;
+    sail::integrate_step(body, wrench, dt, stepped, flow);
+    const sail::Vec6 rate = (stacked(stepped) - nu) / dt;
+    CHECK((rate - expected).norm() <= 1e-5 * expected.norm());
+
+    const sail::Vec6 inertial = sail::inertial_force(body, r, nu, flow);
+    const sail::Vec6 direct = rhs - tau;
+    CHECK((inertial - direct).norm() <= 1e-9 * direct.norm());
+}
+
+TEST_CASE("rigid_body: the pitch Munk moment scales by one less the configured correction") {
+    for (const bool heeled : {false, true}) {
+        CAPTURE(heeled);
+        BodyProperties body = heeling_body();
+        if (!heeled) body.heel_scale.clear();
+        const double heel = heeled ? 0.4 : 0.0;
+        const sail::Mat3 r = sail::Quat(Eigen::AngleAxisd(heel, Vec3::UnitX())).toRotationMatrix();
+        // u forward and w along the heel frame's z axis, which is vertical here.
+        const double u = 3.6;
+        const double w = 0.2;
+        const Vec3 axis(0.0, std::cos(heel), -std::sin(heel));
+        sail::Vec6 nu = sail::Vec6::Zero();
+        nu.head<3>() = r.transpose() * Vec3(u, 0.0, w);
+        const sail::Mat6 added = body.generalised_mass(r) - body.rigid_mass();
+        const sail::Vec6 heel_frame_added = [&] {
+            sail::Mat6 t = sail::Mat6::Zero();
+            t.topLeftCorner<3, 3>() = r;
+            t.bottomRightCorner<3, 3>() = r;
+            return sail::Vec6((t * added * t.transpose()).diagonal());
+        }();
+        const double ideal = (heel_frame_added(2) - heel_frame_added(0)) * u * w;
+
+        const auto pitch_moment = [&](double fraction) {
+            body.pitch_munk_correction = fraction;
+            return -axis.dot(sail::gyroscopic(body, r, nu).tail<3>());
+        };
+        CHECK(pitch_moment(0.0) == doctest::Approx(ideal).epsilon(1e-12));
+        CHECK(pitch_moment(0.0) > 0.0);
+        for (const double fraction : {0.25, 0.5, 0.9}) {
+            CAPTURE(fraction);
+            CHECK(pitch_moment(fraction) == doctest::Approx((1.0 - fraction) * ideal).epsilon(1e-12));
+        }
+
+        body.pitch_munk_correction = 0.5;
+        sail::Vec6 any;
+        any << 2.5, -0.4, 0.6, 0.3, -0.5, 0.2;
+        CHECK(std::abs(any.dot(sail::gyroscopic(body, r, any))) <= 1e-9);
+    }
+}
+
+TEST_CASE("rigid_body: torque-free motion with the pitch Munk correction conserves energy") {
+    for (const bool heeled : {false, true}) {
+        CAPTURE(heeled);
+        BodyProperties body = heeling_body();
+        if (!heeled) body.heel_scale.clear();
+        body.pitch_munk_correction = 0.5;
+        Simulation sim(body, tumbling_state());
+        const auto energy = [&] {
+            const State& s = sim.state();
+            const sail::Vec6 nu = stacked(s);
+            return 0.5 * nu.dot(body.generalised_mass(s.rotation()) * nu);
+        };
+        const double e0 = energy();
+        double worst = 0.0;
+        const int steps = static_cast<int>(std::llround(20.0 / Simulation::kFixedDt));
+        for (int i = 0; i < steps; ++i) {
+            sim.step();
+            worst = std::max(worst, std::abs(energy() / e0 - 1.0));
+        }
+        MESSAGE("energy drift over 20 s: " << worst);
+        CHECK(worst < 5e-3);
+    }
+}

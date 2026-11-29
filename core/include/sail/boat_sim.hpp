@@ -118,9 +118,10 @@ public:
     // evaluate() at once and in the Simulation from the next start(). reset() keeps it.
     void set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean);
 
-    // The water velocity the hull and both foils see, and that the wave loads take as already
-    // applied at the CLR; null is still water. set_ocean() installs the heightfield here,
-    // replacing any current set before it.
+    // The water velocity the hull and both foils see, that the wave loads take as already
+    // applied at the CLR, and that the integrator takes the added-mass terms relative to, sampled
+    // at the CLR; null is still water. Effective in evaluate() and the running Simulation at once.
+    // set_ocean() installs the heightfield here, replacing any current set before it.
     void set_water_current(std::shared_ptr<const WaterCurrent> current);
 
     SailSet& sails() { return sails_; }
@@ -232,6 +233,8 @@ private:
     // Everything update_crew() does except the Simulation; returns the CG shift.
     Vec3 apply_crew(double y, double z, CrewPosture posture);
     Simulation& start_with_crew(const State& initial);
+    // The CLR from the CG, body frame, where the Simulation samples the water current.
+    Vec3 current_point() const;
 
     MassModel model_;
     BodyProperties body_;
@@ -247,6 +250,7 @@ private:
     Appendages appendages_;
     BodyThrustModule thrust_;
     GroundingModule grounding_;
+    std::shared_ptr<const WaterCurrent> water_current_;
     std::shared_ptr<const WindField> wind_;
     SailSet sails_;
     SheetController sheets_;

@@ -110,7 +110,9 @@ BoatSim::BoatSim(const std::filesystem::path& boat_dir, std::shared_ptr<const Fo
       sheets_(load_sheet_params(boat_dir), sails_, wind_),
       windage_(load_windage_params(model_), wind_),
       crew_(load_crew_params(boat_dir, model_)),
-      pushed_crew_(model_.crew_position()) {}
+      pushed_crew_(model_.crew_position()) {
+    body_.pitch_munk_correction = hull_.params().pitch_munk_correction_fraction;
+}
 
 std::unique_ptr<BoatSim> BoatSim::load(const std::filesystem::path& boat_dir,
                                        std::shared_ptr<const FoilSection> section,
@@ -144,7 +146,13 @@ void BoatSim::set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean) {
 void BoatSim::set_water_current(std::shared_ptr<const WaterCurrent> current) {
     hull_.set_current(current);
     wave_loads_.set_current(current);
-    appendages_.set_current(std::move(current));
+    appendages_.set_current(current);
+    water_current_ = std::move(current);
+    if (sim_) sim_->set_water_current(water_current_, current_point());
+}
+
+Vec3 BoatSim::current_point() const {
+    return hull_.params().clr_point - hull_.params().reference_point;
 }
 
 void BoatSim::set_controls(const Controls& controls) {
@@ -195,6 +203,7 @@ Vec3 BoatSim::apply_crew(double y, double z, CrewPosture posture) {
     const Vec3 old_cg = model_.cg();
     model_.set_crew_position(y, z);
     body_ = model_.body_properties();
+    body_.pitch_munk_correction = hull_.params().pitch_munk_correction_fraction;
     const Vec3 shift = model_.cg() - old_cg;
     const Vec3& cg = model_.cg();
     params_.reference_point = cg;
@@ -214,7 +223,10 @@ Vec3 BoatSim::apply_crew(double y, double z, CrewPosture posture) {
 
 void BoatSim::update_crew(double y, double z, CrewPosture posture) {
     const Vec3 shift = apply_crew(y, z, posture);
-    if (sim_) sim_->set_body(body_, shift);
+    if (sim_) {
+        sim_->set_body(body_, shift);
+        sim_->set_water_current_point(current_point());
+    }
 }
 
 const CrewPosition& BoatSim::step_crew(double dt, const WindField& wind) {
@@ -290,6 +302,7 @@ Simulation& BoatSim::start_with_crew(const State& initial) {
     sheets_.reset(sheets_.controls().reef);
     jib_crew_.reset();
     sim_.emplace(body_, initial);
+    sim_->set_water_current(water_current_, current_point());
     if (ocean_) sim_->add_module(ocean_advance_);
     if (aero_) sim_->add_module(sheets_);
     sim_->add_module(gravity_);

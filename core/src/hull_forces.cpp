@@ -82,6 +82,9 @@ HullForceParams load_hull_force_params(const std::filesystem::path& boat_dir,
              yaw_quadratic};
 
     p.munk_correction_fraction = non_negative(root.at("munk_correction").at("fraction"));
+    const Node pitch_munk = root.at("pitch_munk_correction").at("fraction");
+    p.pitch_munk_correction_fraction = non_negative(pitch_munk);
+    if (p.pitch_munk_correction_fraction > 1.0) pitch_munk.at("value").fail("expected at most 1");
     p.heel_yaw_coefficient = non_negative(root.at("heel_yaw").at("coefficient")) * 0.5 *
                              p.density * lwl * lwl * tc;
     p.added_mass_surge = body.added_mass(0, 0);
