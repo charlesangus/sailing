@@ -88,6 +88,10 @@ RudderForceModule::RudderForceModule(std::shared_ptr<const FoilSection> section,
     pose(0.0);
 }
 
+void RudderForceModule::set_current(std::shared_ptr<const WaterCurrent> current) {
+    current_ = current ? std::move(current) : std::make_shared<StillWater>();
+}
+
 void RudderForceModule::set_downwash_factor(double k) {
     if (!(k >= 0.0) || !std::isfinite(k)) {
         throw std::invalid_argument("RudderForceModule: downwash factor must be non-negative");
@@ -150,6 +154,11 @@ Appendages::Appendages(std::shared_ptr<const FoilSection> keel_section,
             current),
       rudder_(std::move(rudder_section), load_rudder_params(boat_dir, reference_point),
               keel_.foil(), std::move(current)) {}
+
+void Appendages::set_current(std::shared_ptr<const WaterCurrent> current) {
+    keel_.set_current(current);
+    rudder_.set_current(std::move(current));
+}
 
 void Appendages::set_reference_point(const Vec3& point) {
     keel_.set_reference_point(point);

@@ -115,6 +115,10 @@ public:
     // evaluate() at once and in the Simulation from the next start(). reset() keeps it.
     void set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean);
 
+    // The water velocity the hull and both foils see; null is still water. set_ocean() installs
+    // the heightfield here, replacing any current set before it.
+    void set_water_current(std::shared_ptr<const WaterCurrent> current);
+
     SailSet& sails() { return sails_; }
     const SailSet& sails() const { return sails_; }
     SheetController& sheets() { return sheets_; }

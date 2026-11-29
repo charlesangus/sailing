@@ -106,6 +106,10 @@ HullForceModule::HullForceModule(std::shared_ptr<const HullResistanceModel> resi
     if (!resistance_) throw std::invalid_argument("HullForceModule: null resistance model");
 }
 
+void HullForceModule::set_current(std::shared_ptr<const WaterCurrent> current) {
+    current_ = current ? std::move(current) : std::make_shared<StillWater>();
+}
+
 void HullForceModule::accumulate(const State& state, double t, Wrench& wrench) {
     HullForceResult& r = last_;
     const Mat3 rot = state.rotation();
@@ -115,8 +119,9 @@ void HullForceModule::accumulate(const State& state, double t, Wrench& wrench) {
     // damped by DampingModule, and counting them again would double that damping.
     const Vec3 yaw_rate(0.0, 0.0, state.angular_velocity.z());
     const Vec3 clr_world = state.position + rot * arm;
-    const Vec3 relative_body = state.linear_velocity + yaw_rate.cross(arm) -
-                               rot.transpose() * current_->velocity(clr_world, t);
+    const Vec3 water_body = rot.transpose() * current_->velocity(clr_world, t);
+    const Vec3 relative_body = state.linear_velocity + yaw_rate.cross(arm) - water_body;
+    const Vec3 reference_relative = state.linear_velocity - water_body;
     const Vec3 relative_world = rot * relative_body;
 
     const Vec3 body_x = rot.col(0);
@@ -156,10 +161,11 @@ void HullForceModule::accumulate(const State& state, double t, Wrench& wrench) {
     r.damping_force = rot.transpose() * (damping_force(params_.sway, r.u_lat) * y_h);
     r.damping_moment = Vec3(0.0, 0.0, damping_force(params_.yaw, state.angular_velocity.z()));
 
-    // The integrator's velocities, so that upright this is exactly -f times its Munk yaw moment.
+    // The integrator's velocities relative to the water, so that upright this is exactly -f times
+    // its Munk yaw moment.
     r.munk_correction = blend * params_.munk_correction_fraction *
                         (params_.added_mass_sway - params_.added_mass_surge) *
-                        state.linear_velocity.x() * state.linear_velocity.y();
+                        reference_relative.x() * reference_relative.y();
 
     // Each yaw moment N gets the surge partner X = -N r / u that a lift-type couple across the
     // inflow carries, so that X u + N r = 0: in still water neither can feed the boat energy while
@@ -173,7 +179,7 @@ void HullForceModule::accumulate(const State& state, double t, Wrench& wrench) {
                        state.angular_velocity.z();
     r.munk_surge = -blend * params_.munk_correction_fraction *
                    (params_.added_mass_sway - params_.added_mass_surge) *
-                   state.linear_velocity.y() * state.angular_velocity.z();
+                   reference_relative.y() * state.angular_velocity.z();
 
     const Vec3 force = hydro_body + r.damping_force + r.heel_yaw_surge * (rot.transpose() * x_h);
     r.wrench.force = force + Vec3(r.munk_surge, 0.0, 0.0);

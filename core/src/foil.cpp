@@ -307,6 +307,10 @@ FoilForceModule::FoilForceModule(std::shared_ptr<const FoilSection> section,
     if (!(density_ > 0.0)) throw std::invalid_argument("FoilForceModule: density must be positive");
 }
 
+void FoilForceModule::set_current(std::shared_ptr<const WaterCurrent> current) {
+    current_ = current ? std::move(current) : std::make_shared<StillWater>();
+}
+
 void FoilForceModule::accumulate(const State& state, double t, Wrench& wrench) {
     const Mat3 rot = state.rotation();
     const Vec3 arm = foil_.params().geometry.quarter_chord_centre - reference_point_;

@@ -56,6 +56,9 @@ public:
 
     void accumulate(const State& state, double t, Wrench& wrench) override;
 
+    // Null means still water.
+    void set_current(std::shared_ptr<const WaterCurrent> current);
+
     void set_controls(const Controls& controls) { actuator_.set_command(controls); }
     // Puts the rudder at `angle` (rad) holding there, and forgets the previous accumulate()'s
     // time, so the next accumulate() steps nothing whatever its time.
@@ -122,6 +125,9 @@ public:
     const FoilForceModule& keel() const { return keel_; }
     RudderForceModule& rudder() { return rudder_; }
     const RudderForceModule& rudder() const { return rudder_; }
+
+    // Sets the water current of both foils; null means still water.
+    void set_current(std::shared_ptr<const WaterCurrent> current);
 
     void set_controls(const Controls& controls) { rudder_.set_controls(controls); }
     double rudder_angle() const { return rudder_.angle(); }

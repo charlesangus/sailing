@@ -128,6 +128,9 @@ public:
 
     void accumulate(const State& state, double t, Wrench& wrench) override;
 
+    // Null means still water.
+    void set_current(std::shared_ptr<const WaterCurrent> current);
+
     const HullForceResult& last_result() const { return last_; }
     const HullForceParams& params() const { return params_; }
     const HullResistanceModel& resistance_model() const { return *resistance_; }

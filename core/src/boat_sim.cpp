@@ -129,6 +129,12 @@ void BoatSim::set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean) {
     ocean_ = std::move(ocean);
     ocean_advance_.set_ocean(ocean_);
     hydrostatics_.set_water(ocean_);
+    set_water_current(ocean_);
+}
+
+void BoatSim::set_water_current(std::shared_ptr<const WaterCurrent> current) {
+    hull_.set_current(current);
+    appendages_.set_current(std::move(current));
 }
 
 void BoatSim::set_controls(const Controls& controls) {
