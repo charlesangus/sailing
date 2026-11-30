@@ -593,6 +593,10 @@ int polar(const Options& options) {
     waves.hs = options.number("--hs", 0.0);
     if (!(waves.hs >= 0.0 && waves.hs <= 20.0)) throw UsageError("--hs must be in [0, 20] m");
     const bool in_waves = waves.hs > 0.0;
+    if (!in_waves && (options.get("--tp") || options.get("--wave-dir") ||
+                      options.get("--wave-seed") || options.get("--avg-time"))) {
+        throw UsageError("--tp, --wave-dir, --wave-seed and --avg-time need --hs");
+    }
     if (in_waves) {
         if (!options.get("--tp")) throw UsageError("--tp is required with --hs");
         waves.tp = options.number("--tp", 0.0);

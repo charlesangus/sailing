@@ -165,9 +165,14 @@ void SailBoat::set_ocean(const godot::Ref<OceanGpu>& ocean) {
     }
     ocean_ = ocean;
     heightfield_ = std::move(field);
+    overlay_field_.reset();
     if (!boat_) return;
+    // A boat that has not stepped yet restarts so it floats on the new surface; a sailing one keeps
+    // its state, so that a sea following the wind does not stop it.
+    const bool sailing = boat_->started() && boat_->simulation().time() > 0.0;
     guarded("set ocean", [&] { boat_->set_ocean(heightfield_); });
-    if (boat_) restart_in_place();
+    state_stale_ = true;
+    if (boat_ && !sailing) restart_in_place();
 }
 
 double SailBoat::get_sim_time() const {
@@ -180,13 +185,25 @@ godot::PackedFloat32Array SailBoat::get_physics_water_heights(
     const godot::PackedVector3Array& points) const {
     godot::PackedFloat32Array heights;
     heights.resize(points.size());
-    const auto field = boat_ ? boat_->ocean() : nullptr;
     const double t = get_sim_time();
+    // The physics field is only advanced to fixed-step times, and its queries clamp to that
+    // bracket, so a twin built from the same amplitudes is advanced to the blended time instead.
+    if (boat_ && boat_->ocean() && ocean_.is_valid() && !overlay_field_) {
+        try {
+            overlay_field_ = std::make_unique<sail::ocean::OceanHeightfield>(*ocean_->amplitudes(),
+                                                                             ocean_->params());
+        } catch (const std::exception& e) {
+            godot::UtilityFunctions::push_error("SailBoat get_physics_water_heights: ",
+                                                to_godot(e.what()));
+        }
+    }
+    const bool waves = boat_ && boat_->ocean() && overlay_field_;
+    if (waves) overlay_field_->advance_to(t);
     for (int64_t i = 0; i < points.size(); ++i) {
         double h = 0.0;
-        if (field) {
+        if (waves) {
             const sail::Vec3 core = frames::godot_to_world(points[i]);
-            h = field->height(core.x(), core.y(), t);
+            h = overlay_field_->height(core.x(), core.y(), t);
         }
         heights[i] = static_cast<float>(h);
     }
@@ -394,6 +411,10 @@ bool SailBoat::reset_boat(const godot::Vector3& position, double heading_deg, do
                 .normalized();
         initial.position.x() = at.x();
         initial.position.y() = at.y();
+        if (const auto& field = boat_->ocean()) {
+            field->advance_to(0.0);
+            initial.position.z() += field->height(at.x(), at.y(), 0.0);
+        }
         initial.linear_velocity = sail::Vec3(speed_mps, 0.0, 0.0);
         initial.angular_velocity = sail::Vec3::Zero();
         boat_->start(initial);

@@ -65,10 +65,10 @@ private:
 
 // A boat dossier assembled into the whole sailing boat: gravity, hydrostatics, the wave loads,
 // damping, canoe-body hull forces, keel, rudder, a body-x thrust (zero until set), the sheet
-// controller, the sail set and the windage, all about the sailing configuration's CG, in flat still water, with the crew
-// controller moving the crew mass, and with a bathymetry the seabed contact. Only the sailing
-// configuration is offered because the hull forces take their displacement, CLR and sinkage from
-// hull_hydro.json conditions.sailing. The wind is a parameter, calm until set_wind(). The modules
+// controller, the sail set and the windage, all about the sailing configuration's CG, in flat
+// still water unless set_ocean() gives a sea, with the crew controller moving the crew mass, and
+// with a bathymetry the seabed contact. Only the sailing configuration is offered because the hull
+// forces take their displacement, CLR and sinkage from hull_hydro.json conditions.sailing. The wind is a parameter, calm until set_wind(). The modules
 // are registered with the Simulation by reference, so a BoatSim is neither copyable nor movable.
 //
 // With aero off (set_aero(false)) the sheet controller, sails and windage are left out of
@@ -115,7 +115,8 @@ public:
     const std::shared_ptr<ocean::OceanHeightfield>& ocean() const { return ocean_; }
     // Makes `ocean` the free surface the hydrostatics integrate over and has every force
     // evaluation advance it to that time first; null goes back to flat water. Effective in
-    // evaluate() at once and in the Simulation from the next start(). reset() keeps it.
+    // evaluate() and the running Simulation at once, so a sea swapped mid-run evolves from the
+    // Simulation's time on. reset() keeps it.
     void set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean);
 
     // The water velocity the hull and both foils see, that the wave loads take as already
@@ -214,9 +215,10 @@ public:
                        const std::function<void(const char*, const Wrench&)>& visit);
 
     // A new Simulation from `initial` with every module registered, replacing any earlier one: the
-    // sheet controller first, so it trims the sails before they are evaluated, then gravity,
-    // hydrostatics, the wave loads, damping, hull, keel, rudder, thrust, the grounding when there is a bathymetry,
-    // and with aero on the sails and the windage. The crew goes back to the centreline, or to
+    // ocean advance first, so every later module sees the surface at the step's time, then the
+    // sheet controller, so it trims the sails before they are evaluated, then gravity,
+    // hydrostatics, the wave loads, damping, hull, keel, rudder, thrust, the grounding when there
+    // is a bathymetry, and with aero on the sails and the windage. The crew goes back to the centreline, or to
     // lateral position `crew_y` (clamped to the hiking range), the crew controller is reset there,
     // the jib crew is reset and the sheet controller is reset with the reef at its control's value.
     // Extra modules may be added to the returned Simulation.

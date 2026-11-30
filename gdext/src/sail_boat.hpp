@@ -62,8 +62,8 @@ public:
                                             int n) const;
 
     // The sea the hull floats on, built from the OceanGpu's amplitudes so that the GPU ocean
-    // showing the same OceanGpu matches it; null for flat water. Setting it restarts a loaded boat
-    // in place, as the simulation only takes a new surface at its start.
+    // showing the same OceanGpu matches it; null for flat water. A sailing boat takes the new
+    // surface at once and keeps its state; one that has not stepped yet restarts in place on it.
     void set_ocean(const godot::Ref<OceanGpu>& ocean);
     godot::Ref<OceanGpu> get_ocean() const { return ocean_; }
     // s, the simulation time of the pose the node shows, blended between fixed steps as the
@@ -99,6 +99,7 @@ public:
     bool set_controls_from_dictionary(const godot::Dictionary& controls);
     godot::Dictionary get_controls() const;
 
+    // Restarts at the flat-water equilibrium raised by the sea's height under `position` at t 0.
     bool reset_boat(const godot::Vector3& position, double heading_deg, double speed_mps = 0.0);
     int step_seconds(double seconds);
 
@@ -145,6 +146,8 @@ private:
     std::shared_ptr<const sail::GustWind> gust_;
     godot::Ref<OceanGpu> ocean_;
     std::shared_ptr<sail::ocean::OceanHeightfield> heightfield_;
+    // The overlay's copy of the physics sea, advanced to get_sim_time() rather than the step time.
+    mutable std::unique_ptr<sail::ocean::OceanHeightfield> overlay_field_;
     sail::GustParams gust_params_;
     double wind_speed_mps_ = 0.0;
     double wind_from_deg_ = 0.0;

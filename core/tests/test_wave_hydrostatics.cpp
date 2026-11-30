@@ -190,6 +190,25 @@ TEST_CASE("wave_hydro: heave follows a long swell with near-zero phase lag") {
     CHECK(std::abs(std::remainder(lag, 2.0 * std::numbers::pi)) < 15.0 * std::numbers::pi / 180.0);
 }
 
+TEST_CASE("wave_hydro: a sea set on a running Simulation evolves with it") {
+    BoatSim& boat = j80();
+    const State initial = rest_pose(boat);
+    boat.set_ocean(nullptr);
+    boat.start(initial);
+    for (int i = 0; i < 200; ++i) boat.step();
+
+    const auto ocean = swell(4, 0.3);
+    boat.set_ocean(ocean);
+    for (int i = 0; i < 200; ++i) boat.step();
+    const double t = boat.simulation().time();
+    boat.set_ocean(nullptr);
+
+    CHECK(t == doctest::Approx(2.0));
+    CHECK(ocean->bracket_start() <= t);
+    CHECK(ocean->bracket_end() >= t - sail::Simulation::kFixedDt);
+    CHECK(ocean->bracket_start() > 1.0);
+}
+
 TEST_CASE("wave_hydro: wave pressure decays with depth and vanishes on the surface") {
     const double amplitude = 0.5;
     const double wavelength = 32.0;

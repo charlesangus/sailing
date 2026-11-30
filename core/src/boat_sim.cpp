@@ -304,7 +304,7 @@ Simulation& BoatSim::start_with_crew(const State& initial) {
     jib_crew_.reset();
     sim_.emplace(body_, initial);
     sim_->set_water_current(water_current_, current_point());
-    if (ocean_) sim_->add_module(ocean_advance_);
+    sim_->add_module(ocean_advance_);
     if (aero_) sim_->add_module(sheets_);
     sim_->add_module(gravity_);
     sim_->add_module(hydrostatics_);

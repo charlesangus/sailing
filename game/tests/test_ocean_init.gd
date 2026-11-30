@@ -71,13 +71,25 @@ func _check_shaders() -> void:
 
 
 func _check_boat(boat: Node3D, sea: OceanGpu) -> void:
+	var spot: Vector3 = boat.position
+	boat.reset_boat(spot, 0.0, 3.0)
+	var flat_y: float = boat.position.y
+	boat.step_seconds(0.5)
+	var before: float = boat.get_sim_time()
 	boat.ocean = sea
 	_check(boat.get_ocean() == sea, "the boat does not hold the sea")
 	_check(boat.is_active(), "the boat is inactive on the sea: %s" % boat.get_last_error())
+	_check(boat.get_sim_time() == before, "a sea change restarted a sailing boat")
+	_check(boat.get_state().get("bsp_mps", 0.0) > 1.5, "a sea change stopped a sailing boat")
 	boat.step_seconds(1.0)
-	_check(absf(boat.get_sim_time() - 1.0) < 0.01, "sim time %f s after 1 s" % boat.get_sim_time())
+	_check(absf(boat.get_sim_time() - before - 1.0) < 0.01, "sim time %f s after 1 s" % boat.get_sim_time())
 	var state: Dictionary = boat.get_state()
 	_check(state.get("active", false) and is_finite(state.get("heel_deg", NAN)), "the boat did not sail on the sea")
+
+	boat.reset_boat(spot, 0.0, 0.0)
+	var under: float = boat.get_physics_water_heights(PackedVector3Array([spot]))[0]
+	_check(absf(under) > 1e-3, "the test spot should sit off the mean level, at %f m" % under)
+	_check(absf(boat.position.y - flat_y - under) < 1e-3, "a restart on the sea should raise the hull by the wave height %f m, got %f m" % [under, boat.position.y - flat_y])
 
 
 func _check_pipeline(boat: Node3D, sea: OceanGpu) -> void:
