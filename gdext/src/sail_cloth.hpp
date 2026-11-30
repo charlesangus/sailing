@@ -41,6 +41,11 @@ class SailBoat;
 // leading-edge-heavy loading softened at the luff, normalised so the sail's area-weighted mean
 // pressure is the strips'.
 //
+// A luffing strip adds an oscillating pressure in a band at the luff, at the sim's flutter phase,
+// growing from a bubble to flogging as its angle of attack falls to zero; a stalled strip adds a
+// smaller one at the leech. Both scale with the strip's dynamic pressure and are computed once per
+// strip, so the per-triangle cost is two multiply-adds.
+//
 // A reefing sail keeps its current mesh with the pins scaled about the tack, so the cloth gathers
 // or stretches through the transition, and swaps to the other mesh once the reef reaches it.
 // A headsail gets the mast as a capsule collider, from the dossier's mast windage strips.
@@ -123,6 +128,8 @@ private:
         // Per triangle: the chordwise shape and the spanwise position between strip centres.
         std::vector<float> chord_weight;
         std::vector<float> span;
+        std::vector<float> luff_band;
+        std::vector<float> leech_band;
         std::vector<float> pressure;
         std::unique_ptr<sailvis::Cloth> cloth;
     };
@@ -144,6 +151,8 @@ private:
         bool backed = false;
         double flutter = 0.0;
         double flutter_phase = 0.0;
+        double luff_osc = 0.0;
+        double leech_osc = 0.0;
     };
 
     SailBoat* find_boat() const;

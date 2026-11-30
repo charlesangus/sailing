@@ -31,6 +31,14 @@ constexpr double kGravity = 9.81;
 // plate's inverse-square-root peak would put most of the load on the first row of triangles.
 constexpr float kLuffSoftening = 0.05f;
 constexpr double kReefMatch = 1e-4;
+// The luff bubble and leech flutter act on the chord fractions u < kLuffBand and u > 1 - kLeechBand.
+constexpr float kLuffBand = 0.2f;
+constexpr float kLeechBand = 0.15f;
+// Oscillating pressure as a fraction of the strip's dynamic pressure: the luff bubble from the
+// edge of luffing to a fully eased sail, and the leech flutter of a stalled strip.
+constexpr double kBubbleMin = 0.25;
+constexpr double kBubbleMax = 1.0;
+constexpr double kLeechFlutter = 0.15;
 
 sailvis::Vec3f to_f(const sail::Vec3& p) {
     return {static_cast<float>(p.x()), static_cast<float>(p.y()), static_cast<float>(p.z())};
@@ -133,6 +141,8 @@ std::unique_ptr<SailCloth::SailShape> SailCloth::make_shape(const sail::SailSpec
     shape->chord_weight.resize(nt);
     shape->span.resize(nt);
     shape->pressure.resize(nt);
+    shape->luff_band.resize(nt);
+    shape->leech_band.resize(nt);
     double weighted = 0.0;
     double total = 0.0;
     constexpr float strips = static_cast<float>(sail::kSailStrips);
@@ -144,6 +154,8 @@ std::unique_ptr<SailCloth::SailShape> SailCloth::make_shape(const sail::SailSpec
             0.5f * sailvis::length(sailvis::cross(pos[tri[1]] - pos[tri[0]], pos[tri[2]] - pos[tri[0]]));
         const float w = std::sqrt(std::max(0.0f, 1.0f - u) / (u + kLuffSoftening));
         shape->chord_weight[t] = w;
+        shape->luff_band[t] = std::max(0.0f, 1.0f - u / kLuffBand);
+        shape->leech_band[t] = std::max(0.0f, 1.0f - (1.0f - u) / kLeechBand);
         // In units of strips with strip k's centre at k, clamped so the end strips hold outside.
         shape->span[t] = std::clamp(v * strips - 0.5f, 0.0f, strips - 1.0f);
         weighted += static_cast<double>(area) * w;
@@ -259,6 +271,8 @@ void SailCloth::read_loads(const SailBoat& boat) {
     }
     const double rho = sails.params().air_density;
     const auto& strips = states[index_].strips;
+    const auto& coefficients = sails.params().sails[index_].coefficients;
+    const double luff_aoa = coefficients ? coefficients->params().luff_aoa : 0.0;
     for (std::size_t k = 0; k < strips.size(); ++k) {
         const sail::SailStrip& s = strips[k];
         const double q = 0.5 * rho * s.wind.aws_sail * s.wind.aws_sail;
@@ -269,6 +283,19 @@ void SailCloth::read_loads(const SailBoat& boat) {
         loads_[k].backed = s.backed;
         loads_[k].flutter = s.flutter;
         loads_[k].flutter_phase = s.flutter_phase;
+
+        // The sim's flutter phase is the only clock, so the oscillation replays with the sim.
+        double bubble = 0.0;
+        double leech = 0.0;
+        if (s.flutter > 0.0 && luff_aoa > 0.0) {
+            const double depth = std::clamp(1.0 - std::abs(s.aoa) / luff_aoa, 0.0, 1.0);
+            bubble = q * (kBubbleMin + (kBubbleMax - kBubbleMin) * depth) * s.flutter *
+                     std::sin(s.flutter_phase);
+        } else if (s.stalled) {
+            leech = q * kLeechFlutter * std::cos(s.flutter_phase);
+        }
+        loads_[k].luff_osc = std::isfinite(bubble) ? pressure_scale_ * bubble : 0.0;
+        loads_[k].leech_osc = std::isfinite(leech) ? pressure_scale_ * leech : 0.0;
     }
 }
 
@@ -280,7 +307,11 @@ void SailCloth::apply_pressure(SailShape& shape) {
         const std::size_t k1 = std::min(k0 + 1, last);
         const double f = static_cast<double>(s) - static_cast<double>(k0);
         const double p = loads_[k0].pascals + f * (loads_[k1].pascals - loads_[k0].pascals);
-        shape.pressure[t] = static_cast<float>(p) * shape.chord_weight[t];
+        const double lo = loads_[k0].luff_osc + f * (loads_[k1].luff_osc - loads_[k0].luff_osc);
+        const double ro = loads_[k0].leech_osc + f * (loads_[k1].leech_osc - loads_[k0].leech_osc);
+        shape.pressure[t] = static_cast<float>(p) * shape.chord_weight[t] +
+                            shape.luff_band[t] * static_cast<float>(lo) +
+                            shape.leech_band[t] * static_cast<float>(ro);
     }
     shape.cloth->set_pressure(shape.pressure);
 }
