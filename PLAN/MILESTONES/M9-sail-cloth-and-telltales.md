@@ -25,7 +25,7 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
 
 ## Phase 9.1: Cloth
 
-- [ ] M9.P1.T1 — XPBD cloth solver library
+- [x] M9.P1.T1 — XPBD cloth solver library
   - files: core/visual/CMakeLists.txt, core/visual/include/sailvis/cloth.hpp, core/visual/src/cloth.cpp, core/visual/tests/test_cloth.cpp
   - approach: New static library `sailvis` (depends on sailcore headers read-only). XPBD with small-steps substepping: distance and dihedral bending constraints, pin constraints to moving attachment points, capsule colliders, and an external per-triangle pressure load. API: build from a triangle mesh + pin set, `set_pins`, `set_pressure(per-triangle)`, `step(dt)`.
   - verify: doctest: a pinned square drapes to a stable state; a uniform pressure inflates it to a bounded camber; 1000 steps in a 20 kn-equivalent flog produce no NaN or particle escaping a bounding box.
