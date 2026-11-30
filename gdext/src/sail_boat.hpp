@@ -4,6 +4,7 @@
 #include <optional>
 
 #include <godot_cpp/classes/node3d.hpp>
+#include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/variant/basis.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
@@ -13,6 +14,9 @@
 #include <sail/boat_sim.hpp>
 #include <sail/controls.hpp>
 #include <sail/gusts.hpp>
+#include <sail/ocean/heightfield.hpp>
+
+#include "ocean_gpu.hpp"
 
 namespace sailgd {
 
@@ -56,6 +60,15 @@ public:
     // order: x east fastest, row 0 the southern edge (the largest Godot z). Empty on bad input.
     godot::PackedFloat32Array get_gust_grid(const godot::Vector3& centre, double size_m,
                                             int n) const;
+
+    // The sea the hull floats on, built from the OceanGpu's amplitudes so that the GPU ocean
+    // showing the same OceanGpu matches it; null for flat water. Setting it restarts a loaded boat
+    // in place, as the simulation only takes a new surface at its start.
+    void set_ocean(const godot::Ref<OceanGpu>& ocean);
+    godot::Ref<OceanGpu> get_ocean() const { return ocean_; }
+    // s, the simulation time of the pose the node shows, blended between fixed steps as the
+    // transform is: the time base for anything drawn with the boat. 0 with no boat.
+    double get_sim_time() const;
 
     // True: the crew releases and trims the jib sheets through a tack or gybe. False: the player
     // does, and the jib backs until the old sheet is released. The crew moves across either way.
@@ -126,6 +139,8 @@ private:
     std::unique_ptr<sail::BoatSim> boat_;
     std::shared_ptr<const sail::WindField> wind_;
     std::shared_ptr<const sail::GustWind> gust_;
+    godot::Ref<OceanGpu> ocean_;
+    std::shared_ptr<sail::ocean::OceanHeightfield> heightfield_;
     sail::GustParams gust_params_;
     double wind_speed_mps_ = 0.0;
     double wind_from_deg_ = 0.0;

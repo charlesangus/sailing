@@ -3,6 +3,7 @@
 #include <godot_cpp/core/defs.hpp>
 #include <godot_cpp/godot.hpp>
 
+#include "ocean_gpu.hpp"
 #include "sail_boat.hpp"
 #include "sail_sim.hpp"
 
@@ -13,6 +14,7 @@ void initialize_sailgd(godot::ModuleInitializationLevel level) {
         return;
     }
     GDREGISTER_CLASS(sailgd::SailSim);
+    GDREGISTER_CLASS(sailgd::OceanGpu);
     GDREGISTER_CLASS(sailgd::SailBoat);
 }
 

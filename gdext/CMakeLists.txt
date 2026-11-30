@@ -7,6 +7,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/extern/godot-cpp ${CMAKE_BINARY_DIR}/exte
 
 add_library(sailgd SHARED
     src/register_types.cpp
+    src/ocean_gpu.cpp
     src/sail_boat.cpp
     src/sail_sim.cpp
 )

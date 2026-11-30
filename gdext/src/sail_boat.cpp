@@ -1,5 +1,6 @@
 #include "sail_boat.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <exception>
@@ -129,6 +130,7 @@ void SailBoat::load() {
         sail::BoatSimOptions options;
         options.bathymetry = bathymetry_;
         boat_ = sail::BoatSim::load(dir, std::move(section), options);
+        if (heightfield_) boat_->set_ocean(heightfield_);
         const auto& specs = boat_->sails().params().sails;
         for (std::size_t i = 0; i < specs.size(); ++i) {
             if (specs[i].name == "main") main_index_ = i;
@@ -144,6 +146,34 @@ void SailBoat::restart_in_place() {
         std::hypot(forward.x(), forward.y()) > 1e-9 ? to_deg(std::atan2(forward.x(), forward.y()))
                                                     : 0.0;
     reset_boat(get_position(), heading, 0.0);
+}
+
+void SailBoat::set_ocean(const godot::Ref<OceanGpu>& ocean) {
+    if (ocean.is_valid() && !ocean->is_configured()) {
+        godot::UtilityFunctions::push_error("SailBoat set_ocean: the OceanGpu is not configured");
+        return;
+    }
+    std::shared_ptr<sail::ocean::OceanHeightfield> field;
+    if (ocean.is_valid()) {
+        try {
+            field = std::make_shared<sail::ocean::OceanHeightfield>(*ocean->amplitudes(),
+                                                                    ocean->params());
+        } catch (const std::exception& e) {
+            godot::UtilityFunctions::push_error("SailBoat set_ocean: ", to_godot(e.what()));
+            return;
+        }
+    }
+    ocean_ = ocean;
+    heightfield_ = std::move(field);
+    if (!boat_) return;
+    guarded("set ocean", [&] { boat_->set_ocean(heightfield_); });
+    if (boat_) restart_in_place();
+}
+
+double SailBoat::get_sim_time() const {
+    if (!boat_ || !boat_->started()) return 0.0;
+    const sail::Simulation& sim = boat_->simulation();
+    return std::max(0.0, sim.time() - (1.0 - sim.alpha()) * sail::Simulation::kFixedDt);
 }
 
 double SailBoat::sim_time() const {
@@ -582,6 +612,9 @@ void SailBoat::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_puff_scale_m"), &SailBoat::get_puff_scale_m);
     ClassDB::bind_method(D_METHOD("get_gust_grid", "centre", "size_m", "n"),
                          &SailBoat::get_gust_grid);
+    ClassDB::bind_method(D_METHOD("set_ocean", "ocean"), &SailBoat::set_ocean);
+    ClassDB::bind_method(D_METHOD("get_ocean"), &SailBoat::get_ocean);
+    ClassDB::bind_method(D_METHOD("get_sim_time"), &SailBoat::get_sim_time);
 
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "boat_dir", godot::PROPERTY_HINT_DIR),
                  "set_boat_dir", "get_boat_dir");
@@ -596,6 +629,10 @@ void SailBoat::_bind_methods() {
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shift_deg"), "set_shift_deg", "get_shift_deg");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "puff_scale_m"), "set_puff_scale_m",
                  "get_puff_scale_m");
+    // An OceanGpu is not a Resource, so the property is for scripts only, never saved.
+    ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "ocean", godot::PROPERTY_HINT_NONE, "",
+                              godot::PROPERTY_USAGE_NONE, "OceanGpu"),
+                 "set_ocean", "get_ocean");
     ADD_PROPERTY(PropertyInfo(Variant::BOOL, "crew_auto_jib"), "set_crew_auto_jib",
                  "get_crew_auto_jib");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tiller", godot::PROPERTY_HINT_RANGE, "-1,1,0.01"),
