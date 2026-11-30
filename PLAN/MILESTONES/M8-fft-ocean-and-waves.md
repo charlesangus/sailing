@@ -111,7 +111,7 @@ plausible head-sea speed loss and surfing downwind.
   - approach: "Sea" section: wind-sea coupling (fetch slider, on/off), swell Hs, Tp, direction; presets gain sea settings. Changes regenerate h0 on the CPU and re-upload to the GPU. Add `_build_sea_section` via `register_section` beside `_build_wind_section`, extend `apply_preset`, and bind sea properties plus an Hs getter in sail_boat.cpp following the `puff_scale_m` pattern; model the test on game/tests/test_wind_settings.gd.
   - verify: `test_sea_settings.gd` headless: changing swell Hs changes the core spectrum's Hs.
   - size: M
-- [ ] M8.P3.T5 — Physics/visual consistency overlay
+- [x] M8.P3.T5 — Physics/visual consistency overlay
   - files: game/scripts/ocean_debug.gd, gdext/src/sail_boat.cpp
   - approach: Debug toggle draws small markers at the core's physics sample heights around the boat, so any mismatch between the GPU surface and the physics surface is visible.
   - verify: UAT: markers sit on the rendered surface within a few cm in the large swells (short-cascade detail aside).
