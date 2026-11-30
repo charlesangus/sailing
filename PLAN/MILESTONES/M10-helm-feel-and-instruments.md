@@ -45,7 +45,7 @@ helm camera, a racing-style instrument display with polar targets, and a compact
 
 ## Phase 10.3: Instruments
 
-- [ ] M10.P3.T1 — Instrument display with polar targets
+- [x] M10.P3.T1 — Instrument display with polar targets
   - files: game/scenes/instruments.tscn, game/scripts/instruments.gd, gdext/src/sail_boat.cpp, core/include/sail/polar_table.hpp, core/src/polar_table.cpp, core/tests/test_polar_table.cpp
   - approach: Load the sim's calibrated polar `data/boats/j80/sim_polar.csv` (committed by M5) into a `PolarTable` with bilinear interpolation. Display BSP, AWA/AWS, TWA/TWS, heel, VMG, target BSP and % of polar, with instrument-style damping (angle-aware) and a show/hide toggle. Add a masthead wind indicator (windex) to the boat visual.
   - verify: doctest: `PolarTable` interpolation reproduces table points exactly and is monotone between; `test_instruments.gd` headless: angle damping wraps through 0° correctly.
