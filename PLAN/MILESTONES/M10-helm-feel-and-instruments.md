@@ -62,3 +62,4 @@ helm camera, a racing-style instrument display with polar targets, and a compact
 
 - 2026-11-27 — No audio in the demo: user's choice; feedback comes from helm, visuals and instruments only.
 - 2026-11-30 — Tiller: the compliant arm (1.2 m, 2000 N/m, 200 N·s/m, all low-confidence estimates in controls.json) gives ~0.6° under the start state's ~31 N·m hinge moment. test_hud.gd's 20 s fixed-helm speed floor dropped from 5 to 2.5 kn: the start state rounds up on a centred helm even with a rigid tiller (5.3 kn on master), so the 5 kn line measured course drift, not the HUD. Rumble deadband 15 N / full scale 120 N are untuned guesses.
+- 2026-11-30 — PR #9 review round 1 (Claude; Codex sandbox unusable on this host): 12 findings (4 medium, 8 low), all fixed in 14b523c. The test_hud 2.5 kn floor stands: the start trim needs 2.2° of weather helm, so a centred, compliant tiller rounds up to 4.88 kn vs 5.32 kn rigid — realistic, not a bug.
