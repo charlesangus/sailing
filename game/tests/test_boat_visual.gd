@@ -79,6 +79,11 @@ func _initialize() -> void:
 	if hull_origin.distance_to(state["hull_origin_local"]) > 1e-4 or hull_origin.length() > 3.0:
 		_fail("hull frame offset %s is not the CG offset" % hull_origin)
 		return
+	var windex_dir: Vector3 = visual.windex_pivot.basis * Vector3.RIGHT
+	var wind_from_deg := rad_to_deg(atan2(-windex_dir.y, windex_dir.x))
+	if absf(wind_from_deg - state["awa_deg"]) > ANGLE_TOLERANCE_DEG:
+		_fail("windex points %f deg from the bow, awa_deg %f" % [wind_from_deg, state["awa_deg"]])
+		return
 	print("boom %.2f deg for %.2f, jib chord %.2f for %.2f, rudder %.2f for %.2f" % [
 		boom_deg, state["main_angle_deg"], jib_chord_deg, state["jib_angle_deg"], rudder_deg,
 		state["rudder_angle_deg"]])

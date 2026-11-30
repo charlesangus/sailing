@@ -13,6 +13,7 @@
 #include <sail/boat_sim.hpp>
 #include <sail/controls.hpp>
 #include <sail/gusts.hpp>
+#include <sail/polar_table.hpp>
 
 namespace sailgd {
 
@@ -87,6 +88,8 @@ public:
 
     bool is_active() const { return boat_ != nullptr; }
     godot::String get_last_error() const { return last_error_; }
+    // Besides the sim state it carries bsp_signed_kn (speed along the heading, negative in
+    // sternway) and, when the boat has a sim_polar.csv, target_bsp_kn for the current TWS and TWA.
     // Rebuilt only after the simulation, wind or controls change, so every reader in a frame
     // shares one read-only Dictionary.
     godot::Dictionary get_state() const;
@@ -124,6 +127,7 @@ private:
     godot::String scene_dir_;
     std::shared_ptr<const sail::Bathymetry> bathymetry_;
     std::unique_ptr<sail::BoatSim> boat_;
+    std::shared_ptr<const sail::PolarTable> polar_;
     std::shared_ptr<const sail::WindField> wind_;
     std::shared_ptr<const sail::GustWind> gust_;
     sail::GustParams gust_params_;

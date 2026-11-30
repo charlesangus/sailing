@@ -15,6 +15,7 @@
 
 #include <sail/foil.hpp>
 #include <sail/harness/autopilot.hpp>
+#include <sail/polar_table.hpp>
 #include <sail/wind.hpp>
 
 #include "frames.hpp"
@@ -110,6 +111,7 @@ void SailBoat::set_scene_dir(const godot::String& dir) {
 
 void SailBoat::load() {
     boat_.reset();
+    polar_.reset();
     state_stale_ = true;
     last_error_ = godot::String();
     main_index_.reset();
@@ -133,6 +135,11 @@ void SailBoat::load() {
         for (std::size_t i = 0; i < specs.size(); ++i) {
             if (specs[i].name == "main") main_index_ = i;
             if (specs[i].name == "jib") jib_index_ = i;
+        }
+        // Boats without a calibrated polar still sail; they just have no target speed.
+        const std::filesystem::path polar_file = dir / "sim_polar.csv";
+        if (std::filesystem::exists(polar_file)) {
+            polar_ = std::make_shared<const sail::PolarTable>(sail::PolarTable::load(polar_file));
         }
     });
     if (boat_) restart_in_place();
@@ -452,6 +459,9 @@ godot::Dictionary SailBoat::build_state() const {
         d["time_s"] = t;
         d["bsp_mps"] = speed;
         d["bsp_kn"] = speed / kKnot;
+        // Along the heading, so negative in sternway; the instruments derive every speed readout
+        // from this one.
+        d["bsp_signed_kn"] = along / kKnot;
         d["heading_deg"] = wrap_360(90.0 - to_deg(yaw));
         d["heel_deg"] = to_deg(sail::heel_angle(r));
         // Where the hull-frame origin (DWL midship) sits relative to this node, in node-local axes:
@@ -462,10 +472,15 @@ godot::Dictionary SailBoat::build_state() const {
         d["awa_deg"] = to_deg(aw.awa);
         d["aws_mps"] = aw.aws;
         d["aws_kn"] = aw.aws / kKnot;
-        d["twa_deg"] = to_deg(sail::harness::true_wind_angle(s, *wind_, t));
+        const double twa_deg = to_deg(sail::harness::true_wind_angle(s, *wind_, t));
+        d["twa_deg"] = twa_deg;
         d["course_twa_deg"] = to_deg(sail::harness::course_true_wind_angle(s, *wind_, t));
         d["tws_kn"] = wind_speed_mps_ / kKnot;
         d["twd_deg"] = wind_from_deg_;
+        d["has_polar"] = polar_ != nullptr;
+        if (polar_) {
+            d["target_bsp_kn"] = polar_->target_bsp_kn(wind_speed_mps_ / kKnot, twa_deg);
+        }
         d["rudder_angle_deg"] = to_deg(boat.appendages().rudder_angle());
         d["rudder_hinge_moment_nm"] = boat.appendages().rudder_hinge_moment_Nm();
         d["tiller_angle_deg"] = to_deg(boat.appendages().rudder().tiller().angle());

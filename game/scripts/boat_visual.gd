@@ -20,6 +20,10 @@ const MAST_RADIUS := 0.055
 const BOOM_RADIUS := 0.047
 const TILLER_LENGTH := 0.9
 const TILLER_HEIGHT := 0.75
+const WINDEX_LENGTH := 0.32
+const WINDEX_WIDTH := 0.03
+const WINDEX_LIFT := 0.12
+const WINDEX_COLOUR := Color(0.9, 0.2, 0.15)
 const MAIN_ROACH_M := 0.25
 const ROACH_POINTS := 4
 const SWING_ITERATIONS := 30
@@ -31,6 +35,7 @@ var rudder_pivot: Node3D
 var rudder_mesh: MeshInstance3D
 var tiller_mesh: MeshInstance3D
 var mast_mesh: MeshInstance3D
+var windex_pivot: Node3D
 var boom: Node3D
 var main_sail: MeshInstance3D
 var jib_sail: MeshInstance3D
@@ -109,6 +114,16 @@ func build() -> bool:
 	mast_mesh = _cylinder_node("Mast", mast_base, mast_top, MAST_RADIUS, grey)
 	hull_frame.add_child(mast_mesh)
 
+	windex_pivot = Node3D.new()
+	windex_pivot.name = "Windex"
+	windex_pivot.position = mast_top + Vector3(0.0, 0.0, WINDEX_LIFT)
+	hull_frame.add_child(windex_pivot)
+	var windex_shaft := _box_node("WindexShaft", Vector3(WINDEX_LENGTH, WINDEX_WIDTH, WINDEX_WIDTH), grey)
+	windex_pivot.add_child(windex_shaft)
+	var windex_head := _box_node("WindexHead", Vector3(WINDEX_LENGTH * 0.3, WINDEX_WIDTH * 1.4, WINDEX_WIDTH * 1.4), _material(WINDEX_COLOUR))
+	windex_head.position = Vector3(WINDEX_LENGTH * 0.35, 0.0, 0.0)
+	windex_pivot.add_child(windex_head)
+
 	var main: Dictionary = sails["main"]
 	_main_geometry = {
 		"tack": _vec3(main["tack"]["value"]) + shift,
@@ -161,6 +176,8 @@ func update_from_state() -> void:
 	hull_frame.position = state["hull_origin_local"]
 	rudder_pivot.basis = Basis(Vector3(0.0, 0.0, 1.0), deg_to_rad(float(state["tiller_angle_deg"])))
 
+	windex_pivot.basis = windex_basis(float(state["awa_deg"]))
+
 	var main_swing := _swing_for_chord_angle(_main_geometry, deg_to_rad(float(state["main_angle_deg"])))
 	boom.basis = Basis(Vector3(0.0, 0.0, 1.0), main_swing)
 	main_sail.position = _main_geometry["tack"]
@@ -171,6 +188,13 @@ func update_from_state() -> void:
 
 	_main_material.albedo_color = _sail_colour(state, "main")
 	_jib_material.albedo_color = _sail_colour(state, "jib")
+
+
+## Orientation of the windex for an apparent wind angle, degrees from the bow and positive to
+## starboard. The red head points to where the wind comes from, so the windex weathervanes with it.
+## Hull y is to port, so a starboard angle is a negative rotation about hull z.
+static func windex_basis(awa_deg: float) -> Basis:
+	return Basis(Vector3(0.0, 0.0, 1.0), -deg_to_rad(awa_deg))
 
 
 # The sail's chord angle is measured in the body xy plane from dead aft, positive with the clew to

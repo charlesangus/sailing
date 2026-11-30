@@ -112,6 +112,7 @@ Actions are declared in `game/project.godot` and read by `game/scripts/boat_inpu
 | drop mark | Space | X | `mark_drop_requested` signal |
 | settings panel | Esc | Start | `settings_toggled` signal; the panel sets `BoatInput.controls_enabled` false while open so the d-pad and keys act on the UI only |
 | debug HUD | H | Back (Select) | `toggle_hud` action, handled by `hud.gd` |
+| instruments | N | none | `toggle_instruments` action, handled by `instruments.gd` |
 
 Debug HUD: `game/scripts/hud.gd` shows BSP, TWS/TWD/TWA (and course TWA), AWS/AWA, heel, leeway, rudder, every control position, sail luff/stall/backed flags, crew, seabed contacts when aground, the camera mode and `SailBoat.get_step_time_us()` (wall time per fixed step, mean over the last simulated second). The text refreshes at 10 Hz. The dial shows the true wind (blue) and apparent wind (yellow) relative to the bow.
 
