@@ -32,7 +32,7 @@ helm camera, a racing-style instrument display with polar targets, and a compact
 - [ ] M10.P1.T2 — Weather-helm check and tuning
   - files: cli/cmd_polar.cpp, data/boats/j80/calibration.json, docs/calibration/helm.md
   - approach: Add steady rudder angle and tiller load to `sailsim polar` output. Check close-reach TWS 16 at ~20° heel gives 3–6° weather helm; if not, adjust the documented CE/CLR lead factor in `calibration.json` and re-run the polar regression. Record results in `docs/calibration/helm.md`.
-  - verify: `docs/calibration/helm.md` shows steady rudder angle inside 3–6° at that point; `ctest --preset release -L slow` still passes.
+  - verify: `docs/calibration/helm.md` shows steady rudder angle inside 3–6° at that point; `ctest --preset bench -L slow` still passes.
   - size: M
 
 ## Phase 10.2: Motion cues
@@ -56,7 +56,7 @@ helm camera, a racing-style instrument display with polar targets, and a compact
   - verify: `test_trim_panel.gd` headless: each bar tracks its control.
   - size: M
 
-**Verification gate:** `ctest --preset dev`, `ctest --preset release -L slow` and `tools/run_godot_tests.sh` pass; `docs/calibration/helm.md` shows 3–6° weather helm on a close reach at TWS 16; user UAT: tiller load and rumble track gusts and heel, instruments read sensibly through tacks, trim panel matches controls.
+**Verification gate:** `ctest --preset dev`, `ctest --preset bench -L slow` and `tools/run_godot_tests.sh` pass; `docs/calibration/helm.md` shows 3–6° weather helm on a close reach at TWS 16; user UAT: tiller load and rumble track gusts and heel, instruments read sensibly through tacks, trim panel matches controls.
 
 ## Decisions
 
