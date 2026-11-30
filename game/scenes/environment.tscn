@@ -1,7 +1,7 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/water.gd" id="1_water"]
-[ext_resource type="Shader" path="res://shaders/flat_water.gdshader" id="2_shader"]
+[ext_resource type="Shader" path="res://shaders/ocean_surface.gdshader" id="2_shader"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMaterial_1"]
 sky_top_color = Color(0.22, 0.43, 0.75, 1)
@@ -59,11 +59,6 @@ shader = ExtResource("2_shader")
 shader_parameter/normal_a = SubResource("NoiseTexture_a")
 shader_parameter/normal_b = SubResource("NoiseTexture_b")
 
-[sub_resource type="PlaneMesh" id="WaterMesh_1"]
-size = Vector2(14000, 14000)
-subdivide_width = 31
-subdivide_depth = 31
-
 [node name="Environment" type="Node3D"]
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
@@ -78,5 +73,4 @@ directional_shadow_max_distance = 300.0
 [node name="Water" type="MeshInstance3D" parent="."]
 material_override = SubResource("WaterMaterial_1")
 cast_shadow = 0
-mesh = SubResource("WaterMesh_1")
 script = ExtResource("1_water")

@@ -9,6 +9,10 @@ extends Node
 ##   slope_texture         RG32F:   dh/dx and dh/dz
 ##   jacobian_texture      R32F:    det of the horizontal displacement map, < 1 where compressed
 ## Without a RenderingDevice (headless, Compatibility renderer) it stays inert.
+##
+## Until a sea-settings UI exists, the sea state is set from here: the exported hs_m, the command
+## line (`-- --hs=1.5`, optionally `--tp=6`), or F8 in game, which cycles DEV_HS_STEPS. Each gives
+## the boat a new OceanGpu, which restarts it in place.
 
 const RESOLUTION := 256
 const CASCADES := 3
@@ -19,7 +23,16 @@ const EVOLVE_SHADER := "res://shaders/ocean/evolve.glsl"
 const FFT_SHADER := "res://shaders/ocean/fft.glsl"
 const OUTPUT_SHADER := "res://shaders/ocean/output.glsl"
 
+## Significant height steps the F8 key cycles through, in m.
+const DEV_HS_STEPS: Array[float] = [0.0, 0.3, 1.5, 3.0]
+
 @export var boat_path: NodePath
+## m, significant wave height given to the boat at start; 0 is flat water.
+@export var hs_m := 0.0
+## s, peak period; 0 picks one from hs_m.
+@export var tp_s := 0.0
+@export var sea_seed := 1
+@export var choppiness := 1.0
 
 var displacement_texture := Texture2DArrayRD.new()
 var slope_texture := Texture2DArrayRD.new()
@@ -56,6 +69,9 @@ func _ready() -> void:
 	if not boat_path.is_empty():
 		_boat = get_node_or_null(boat_path)
 	setup(RenderingServer.get_rendering_device())
+	_read_command_line()
+	if hs_m > 0.0:
+		apply_sea_state(hs_m, tp_s)
 
 
 func _process(_delta: float) -> void:
@@ -66,6 +82,19 @@ func _process(_delta: float) -> void:
 		set_sea(sea)
 	if _has_sea:
 		update(_boat.get_sim_time())
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or key.keycode != KEY_F8:
+		return
+	var next := 0
+	for i in DEV_HS_STEPS.size():
+		if DEV_HS_STEPS[i] <= hs_m + 1e-3:
+			next = (i + 1) % DEV_HS_STEPS.size()
+	apply_sea_state(DEV_HS_STEPS[next], tp_s)
+	print("Ocean: Hs %.1f m" % hs_m)
+	get_viewport().set_input_as_handled()
 
 
 func _notification(what: int) -> void:
@@ -117,6 +146,41 @@ func setup(rd: RenderingDevice) -> bool:
 	jacobian_texture.texture_rd_rid = _jacobian
 	_error = ""
 	return true
+
+
+## Gives the boat a JONSWAP sea of significant height hs, in m, from the boat's wind direction,
+## with peak period tp in s (0 picks one from hs); hs 0 gives flat water. Works without a GPU, as
+## the boat's physics needs none.
+func apply_sea_state(hs: float, tp: float = 0.0) -> bool:
+	if _boat == null:
+		return false
+	hs_m = maxf(hs, 0.0)
+	if hs_m <= 0.0:
+		_boat.ocean = null
+		return true
+	var sea := OceanGpu.new()
+	var period := tp if tp > 0.0 else default_peak_period(hs_m)
+	if not sea.configure(hs_m, period, _boat.wind_direction_deg, sea_seed, choppiness):
+		return false
+	_boat.ocean = sea
+	return true
+
+
+## s, a fetch-limited wind sea's peak period for significant height hs in m.
+static func default_peak_period(hs: float) -> float:
+	return 1.0 + 4.0 * sqrt(hs)
+
+
+## True while the textures hold a live sea.
+func has_sea() -> bool:
+	return is_supported() and _has_sea
+
+
+## m, significant height of the sea on show, 0 for none.
+func significant_height() -> float:
+	if not has_sea() or _sea == null:
+		return 0.0
+	return _sea.get_significant_height()
 
 
 func is_supported() -> bool:
@@ -204,6 +268,14 @@ func read_displacement(cascade: int) -> PackedFloat32Array:
 	if not is_supported() or cascade < 0 or cascade >= CASCADES:
 		return PackedFloat32Array()
 	return _rd.texture_get_data(_displacement, cascade).to_float32_array()
+
+
+func _read_command_line() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--hs="):
+			hs_m = arg.trim_prefix("--hs=").to_float()
+		elif arg.begins_with("--tp="):
+			tp_s = arg.trim_prefix("--tp=").to_float()
 
 
 func _load_shader(path: String) -> RID:
