@@ -38,8 +38,13 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
 - [ ] M9.P1.T3 — Aero-driven cloth in Godot
   - files: gdext/src/sail_cloth.hpp, gdext/src/sail_cloth.cpp, gdext/src/register_types.cpp, game/scenes/boat.tscn, game/scripts/boat_visual.gd
   - approach: `SailCloth` node per sail reads the sim's per-strip AoA, Cl and luff/flutter state each frame, maps them to a chordwise pressure distribution per triangle, steps `sailvis`, and writes an ArrayMesh. Pin positions follow mast, boom and sheet points from sim state. Replaces M6's placeholder sails. Budget < 2 ms total for both sails.
-  - verify: `test_sail_cloth.gd` headless: cloth updates for 300 frames without errors and reports per-frame cost under budget; UAT that sail shape follows trim.
+  - verify: `test_sail_cloth.gd` headless: cloth updates for 300 frames without errors and reports per-frame cost (budget asserted only in release builds; the budget itself is met by M9.P1.T5); UAT that sail shape follows trim.
   - size: M
+- [ ] M9.P1.T5 — Threaded cloth step and 240 Hz main
+  - files: gdext/src/sail_cloth.hpp, gdext/src/sail_cloth.cpp, game/scenes/boat.tscn, game/tests/test_sail_cloth.gd
+  - approach: Step the two sails' cloths in parallel (Godot WorkerThreadPool, one task per sail, joined before the meshes are written on the main thread), and give each SailCloth a configurable substep rate: main at 240 Hz (no mast collider), jib stays at 480 Hz (mast capsule must not tunnel). Raise `target_particles` toward ~2k per sail as far as the 2 ms combined budget allows in a release build. The cloth stays deterministic per sail.
+  - verify: `test_sail_cloth.gd` headless passes; a release-build run of it reports combined cost < 2 ms; the 20 kn flog and the mast-collider checks still hold.
+  - size: L
 - [ ] M9.P1.T4 — Luffing, flutter and back-winding visuals
   - files: gdext/src/sail_cloth.cpp, core/visual/src/cloth.cpp
   - approach: When a strip is luffing, apply oscillating pressure near the luff at the M7 flutter frequency (luff bubble); when backed, reverse the pressure; leech flutter when the leech strip is near stall. Amplitude scales with AWS.
@@ -74,3 +79,4 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
 ## Decisions
 
 - 2026-11-27 — Rigging drawn: standing rigging plus mainsheet, traveler and jib sheets; user chose the key lines over standing-only or everything.
+- 2026-11-30 — Cloth budget: one-thread XPBD after colouring/branchless bends costs ~2.0 ms per sail at 1k particles and ~5.1 ms at 2.5k on the N100 dev box, so 2 ms for both sails at 2–3k can't be met as built. User chose to step the sails in parallel and run the main at 240 Hz (jib stays 480 Hz for the mast collider), added as M9.P1.T5. The budget is asserted only in release builds; Debug cost is printed, not checked.
