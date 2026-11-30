@@ -18,6 +18,10 @@ const LOOK_YAW_RATE := 2.0
 const LOOK_PITCH_RATE := 1.0
 ## Share of the boat's heel the chase camera rolls with.
 const CHASE_ROLL_FACTOR := 0.3
+## Heel beyond which the helm view starts to glance to leeward, and the glance per degree beyond it.
+const LEEWARD_LOOK_START := deg_to_rad(15.0)
+const LEEWARD_LOOK_GAIN := 0.25
+const LEEWARD_LOOK_MAX := deg_to_rad(8.0)
 
 @export var boat_path: NodePath
 @export var input_path: NodePath
@@ -50,6 +54,10 @@ const CHASE_ROLL_FACTOR := 0.3
 @export var helm_eye_z_m := 1.65
 @export var helm_pitch_deg := -8.0
 @export var helm_fov_deg := 80.0
+## Time constant of the helm view's attitude lag behind the boat's heel and pitch.
+@export var helm_stabilise_time_s := 0.15
+## Keeps the helm horizon level by cancelling the boat's heel, for players sensitive to the tilt.
+@export var helm_level_horizon := false
 
 var mode := Mode.CHASE
 var orbit_distance := 0.0
@@ -66,6 +74,9 @@ var _look_yaw := 0.0
 var _look_pitch := 0.0
 var _helm_side := 1.0
 var _snap_pending := true
+var _helm_attitude := Quaternion.IDENTITY
+var _helm_leeward := 0.0
+var _helm_snap := true
 
 
 func _ready() -> void:
@@ -100,6 +111,7 @@ func set_mode(next: Mode) -> void:
 		orbit_distance = orbit_distance_m
 		orbit_pitch = deg_to_rad(orbit_pitch_deg)
 	mode = next
+	_helm_snap = true
 	_look_yaw = 0.0
 	_look_pitch = 0.0
 	_apply_mode()
@@ -121,6 +133,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"helm_level_horizon"):
+		helm_level_horizon = not helm_level_horizon
 	if event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0:
 		if mode == Mode.ORBIT:
 			_orbit_by(-event.relative.x * MOUSE_RAD_PER_PIXEL, event.relative.y * MOUSE_RAD_PER_PIXEL)
@@ -199,9 +213,27 @@ func _update_helm(delta: float) -> void:
 	var windward := -1.0 if float(state.get("awa_deg", 0.0)) >= 0.0 else 1.0
 	_helm_side = windward if delta <= 0.0 else move_toward(_helm_side, windward, HELM_SIDE_RATE * delta)
 	helm_camera.position = Vector3(helm_eye_x_m, helm_eye_side_m * _helm_side, helm_eye_z_m)
+	var heel := asin(clampf(_boat.global_transform.basis.x.y, -1.0, 1.0))
+	var excess := maxf(absf(heel) - LEEWARD_LOOK_START, 0.0)
+	# Positive look yaw is to port, and the starboard rail is down when the boat's right axis points down.
+	var leeward := signf(heel) * minf(excess * LEEWARD_LOOK_GAIN, LEEWARD_LOOK_MAX)
+	var blend := 1.0 if delta <= 0.0 or _helm_snap else 1.0 - exp(-delta / maxf(helm_stabilise_time_s, 0.001))
+	_helm_leeward = lerpf(_helm_leeward, leeward, blend)
 	var pitch := deg_to_rad(helm_pitch_deg) + _look_pitch
-	var direction := Vector3(cos(pitch) * cos(_look_yaw), cos(pitch) * sin(_look_yaw), sin(pitch))
+	var yaw := _look_yaw + _helm_leeward
+	var direction := Vector3(cos(pitch) * cos(yaw), cos(pitch) * sin(yaw), sin(pitch))
 	helm_camera.basis = Basis.looking_at(direction, Vector3(0.0, 0.0, 1.0))
+	var parent := helm_camera.get_parent() as Node3D
+	var wanted := (parent.global_transform.basis.orthonormalized() * helm_camera.basis).get_rotation_quaternion()
+	if helm_level_horizon:
+		var forward := -(Basis(wanted).z)
+		wanted = Basis.looking_at(forward, Vector3.UP).get_rotation_quaternion()
+	# The lag acts on the attitude relative to the heading, so a turn is not smeared.
+	var heading := Basis(Vector3.UP, _behind_azimuth())
+	var relative := heading.inverse().get_rotation_quaternion() * wanted
+	_helm_attitude = relative if _helm_snap else _helm_attitude.slerp(relative, blend)
+	_helm_snap = false
+	helm_camera.global_basis = Basis(heading.get_rotation_quaternion() * _helm_attitude)
 
 
 func _orbit_by(yaw: float, pitch: float) -> void:
