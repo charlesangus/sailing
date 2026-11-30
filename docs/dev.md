@@ -111,10 +111,12 @@ Actions are declared in `game/project.godot` and read by `game/scripts/boat_inpu
 | zoom in / out | `=` / `-`, mouse wheel | right / left stick click (R3 / L3) | exponential, 6 to 80 m; orbit mode only |
 | drop mark | Space | X | `mark_drop_requested` signal |
 | settings panel | Esc | Start | `settings_toggled` signal; the panel sets `BoatInput.controls_enabled` false while open so the d-pad and keys act on the UI only |
-| debug HUD | H | Back (Select) | `toggle_hud` action, handled by `hud.gd` |
+| debug HUD (starts hidden) | H | Back (Select) | `toggle_hud` action, handled by `hud.gd` |
 | instruments | N | none | `toggle_instruments` action, handled by `instruments.gd` |
 
 Debug HUD: `game/scripts/hud.gd` shows BSP, TWS/TWD/TWA (and course TWA), AWS/AWA, heel, leeway, rudder, every control position, sail luff/stall/backed flags, crew, seabed contacts when aground, the camera mode and `SailBoat.get_step_time_us()` (wall time per fixed step, mean over the last simulated second). The text refreshes at 10 Hz. The dial shows the true wind (blue) and apparent wind (yellow) relative to the bow.
+
+Trim panel: `game/scripts/trim_panel.gd` sits bottom-right and is always shown. It draws mainsheet, traveler (centred, signed), backstay, the active (leeward) jib sheet, jib car and reef as bars, and the jib crew mode (auto or manual, trimming). It reads `get_controls()` and `get_state()`.
 
 Settings panel: `game/scripts/settings_panel.gd` is a stack of collapsible sections; `register_section(title, control)` adds one. Wind is the first: a preset picker (Custom plus the entries of `data/wind/presets.json`: name, tws_kn, direction_deg, gust_sigma_kn, shift_sigma_deg, puff_scale_m) and sliders for TWS 0 to 30 kn, direction 0 to 359, gust strength 0 to 6 kn and wind shift 0 to 20 degrees; moving a slider selects Custom. Crew follows with the auto jib switch (see Jib crew below). `SailBoat` wraps its log-profile wind in the core `GustWind`; `gust_strength_kn`, `shift_deg` and `puff_scale_m` set it, and `get_gust_grid(centre, size_m, n)` returns the speed ratio grid (core row order, row 0 south). The sim is not paused while the panel is open, so wind changes show immediately and `BoatInput` keeps polling the action that closes the panel. Vertical focus neighbours form a ring; sliders change with left/right (keys or d-pad).
 

@@ -77,6 +77,8 @@ func _run(main: Node) -> void:
 	var boat: Node3D = main.get_node("Boat")
 	var hud: Hud = main.get_node("Hud")
 	var panel: SettingsPanel = main.get_node("SettingsPanel")
+	_check(not hud.visible, "the HUD should start hidden")
+	hud.visible = true
 
 	# Readout follows the sim.
 	hud.refresh()

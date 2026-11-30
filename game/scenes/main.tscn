@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/bay_terrain.tscn" id="2_terrain"]
@@ -11,6 +11,7 @@
 [ext_resource type="PackedScene" path="res://scenes/settings_panel.tscn" id="9_settings"]
 [ext_resource type="Script" path="res://scripts/puff_texture.gd" id="10_puff"]
 [ext_resource type="PackedScene" path="res://scenes/instruments.tscn" id="11_instruments"]
+[ext_resource type="PackedScene" path="res://scenes/trim_panel.tscn" id="12_trim"]
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -45,7 +46,10 @@ input_path = NodePath("../Boat/BoatInput")
 buoy_scene = ExtResource("6_buoy")
 
 [node name="Hud" parent="." instance=ExtResource("8_hud")]
+visible = false
 
 [node name="Instruments" parent="." instance=ExtResource("11_instruments")]
+
+[node name="TrimPanel" parent="." instance=ExtResource("12_trim")]
 
 [node name="SettingsPanel" parent="." instance=ExtResource("9_settings")]

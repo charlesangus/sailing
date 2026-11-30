@@ -128,6 +128,8 @@ func _check_scene() -> void:
 	fresh.queue_free()
 
 	_check(panel.visible, "the instruments should start visible")
+	var hud: Node = main.get_node("Hud")
+	var hud_was_visible: bool = hud.visible
 	await _frames(2)
 	_key(KEY_N, true)
 	await _frames(2)
@@ -139,5 +141,4 @@ func _check_scene() -> void:
 	_key(KEY_N, false)
 	await _frames(2)
 	_check(panel.visible, "key N should show the instruments")
-	var hud: Node = main.get_node("Hud")
-	_check(hud.visible, "the instruments toggle must not touch the debug HUD")
+	_check(hud.visible == hud_was_visible, "the instruments toggle must not touch the debug HUD")
