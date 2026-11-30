@@ -197,13 +197,13 @@ TEST_CASE("rudder angle follows a step tiller command at the rate limit") {
     const auto run_to = [&](double tiller, double from_t) {
         f.app.set_controls(Controls{tiller});
         const double target = tiller * rudder.params().max_angle;
-        const double start = rudder.angle();
+        const double start = rudder.actuator().angle();
         double t = from_t;
         for (int i = 0; i < 1000; ++i) {
             Wrench w;
             rudder.accumulate(s, t, w);
-            CHECK(std::abs(rudder.angle() - start) <= rate * (t - from_t) + 1e-12);
-            if (rudder.angle() == target) return t;
+            CHECK(std::abs(rudder.actuator().angle() - start) <= rate * (t - from_t) + 1e-12);
+            if (rudder.actuator().angle() == target) return t;
             t += dt;
         }
         return -1.0;
@@ -211,10 +211,10 @@ TEST_CASE("rudder angle follows a step tiller command at the rate limit") {
 
     Wrench w;
     rudder.accumulate(s, 0.0, w);
-    REQUIRE(rudder.angle() == 0.0);
+    REQUIRE(rudder.actuator().angle() == 0.0);
 
     const double reached = run_to(1.0, 0.0);
-    CHECK(rudder.angle() == doctest::Approx(35.0 * kDeg));
+    CHECK(rudder.actuator().angle() == doctest::Approx(35.0 * kDeg));
     CHECK(std::abs(reached - 35.0 / 60.0) <= dt);
 
     const double back = run_to(-1.0, reached);
@@ -235,7 +235,9 @@ TEST_CASE("rudder angle follows a step tiller command at the rate limit") {
         g.app.set_controls(Controls{0.5});
         for (int i = 0; i < 10; ++i) sim.step();
         // The tenth step's accumulate runs at t = 9 dt, nine steps after the first.
-        CHECK(g.app.rudder_angle() == doctest::Approx(9.0 * dt * rate));
+        CHECK(g.app.rudder().actuator().angle() == doctest::Approx(9.0 * dt * rate));
+        CHECK(g.app.rudder_angle() > 0.0);
+        CHECK(g.app.rudder_angle() < g.app.rudder().actuator().angle());
     }
 }
 

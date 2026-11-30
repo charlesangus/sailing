@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 
@@ -17,6 +18,7 @@
 #include <sail/ocean/heightfield.hpp>
 
 #include "ocean_gpu.hpp"
+#include <sail/polar_table.hpp>
 
 namespace sailgd {
 
@@ -105,6 +107,8 @@ public:
 
     bool is_active() const { return boat_ != nullptr; }
     godot::String get_last_error() const { return last_error_; }
+    // Besides the sim state it carries bsp_signed_kn (speed along the heading, negative in
+    // sternway) and, when the boat has a sim_polar.csv, target_bsp_kn for the current TWS and TWA.
     // Rebuilt only after the simulation, wind or controls change, so every reader in a frame
     // shares one read-only Dictionary.
     godot::Dictionary get_state() const;
@@ -125,6 +129,9 @@ protected:
 
 private:
     void load();
+    // Boats without a calibrated polar, or with a bad one, still sail; they just have no target
+    // speed, so a load failure is reported without failing the boat.
+    void load_polar(const std::filesystem::path& file);
     void restart_in_place();
     godot::Dictionary build_state() const;
     void apply_wind();
@@ -142,6 +149,7 @@ private:
     godot::String scene_dir_;
     std::shared_ptr<const sail::Bathymetry> bathymetry_;
     std::unique_ptr<sail::BoatSim> boat_;
+    std::shared_ptr<const sail::PolarTable> polar_;
     std::shared_ptr<const sail::WindField> wind_;
     std::shared_ptr<const sail::GustWind> gust_;
     godot::Ref<OceanGpu> ocean_;

@@ -27,11 +27,13 @@ add_library(sailcore STATIC
     src/mesh.cpp
     src/ocean/heightfield.cpp
     src/ocean/spectrum.cpp
+    src/polar_table.cpp
     src/rigid_body.cpp
     src/sails.cpp
     src/sheets.cpp
     src/simulation.cpp
     src/stb_image_impl.cpp
+    src/tiller.cpp
     src/version.cpp
     src/wave_loads.cpp
     src/wind.cpp
@@ -84,10 +86,12 @@ if(SAIL_BUILD_TESTS)
         tests/test_j80_turn.cpp
         tests/test_main.cpp
         tests/test_mass_model.cpp
+        tests/test_polar_table.cpp
         tests/test_rigid_body.cpp
         tests/test_sails.cpp
         tests/test_sheets.cpp
         tests/test_spectrum.cpp
+        tests/test_tiller.cpp
         tests/test_version.cpp
         tests/test_wave_hydrostatics.cpp
         tests/test_wave_inflow.cpp

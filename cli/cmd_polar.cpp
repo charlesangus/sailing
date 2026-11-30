@@ -83,7 +83,8 @@ constexpr const char* kUsage =
     "\n"
     "Columns: tws_kn, twa_deg (the course TWA held), twa_heading_deg (the heading's, settled\n"
     "mean), bsp_kn, vmg_kn (bsp along the true wind, negative downwind), heel_deg (negative to\n"
-    "port), leeway_deg (positive to leeward on starboard tack), rudder_deg, settled, the trim\n"
+    "port), leeway_deg (positive to leeward on starboard tack), rudder_deg (positive with the tiller\n"
+    "to port, so weather helm on these starboard-tack points is negative), settled, the trim\n"
     "(mainsheet, traveler, backstay, jib_sheet, jib_car, reef), evaluations, sim_time_s, and kind\n"
     "as orc_polar.csv.\n"
     "With --hs the trim is found in flat water as above. Each point is then sailed on the best trim in\n"
@@ -110,6 +111,9 @@ constexpr const char* kUsage =
     "5 x 90 + 10 x 90 + 150 = 1500 s simulated, a --twa point 90 + 900 + 150 = 1140 s, on top of\n"
     "the frozen 150 s.\n"
     "Without --hs the output has no extra columns.\n"
+    "The last column is tiller_load_N (N at the hand through the tiller length, signed like\n"
+    "the rudder hinge moment: positive when the hand holds the tiller against a pull toward\n"
+    "port, so weather helm on starboard tack reads positive), after any --hs columns.\n"
     "The --diag CSV has columns tws_kn,twa_deg,phase,module,fx_along,fy_across,fz,mx,my,mz: per point\n"
     "and phase (flat, then waves, each over an --avg-time window sailed from the settled state), one\n"
     "row per force module, then gyro (the rigid-body and added-mass Coriolis and heel terms, as a\n"
@@ -566,7 +570,7 @@ void write_row(std::FILE* out, const PolarPointResult& p, const WaveStats* waves
                  sail::harness::polar_kind_name(p.kind));
     if (waves) write_wave_columns(out, *waves);
     if (crewed) write_crewed_columns(out, *crewed);
-    std::fputc('\n', out);
+    std::fprintf(out, ",%.2f\n", s.tiller_load);
 }
 
 int polar(const Options& options) {
@@ -756,7 +760,7 @@ int polar(const Options& options) {
                    "wave_mainsheet,wave_traveler,wave_jib_sheet,wave_runs,wave_sim_time_s",
                    out);
     }
-    std::fputc('\n', out);
+    std::fputs(",tiller_load_N\n", out);
     if (diag_out) {
         std::fputs("tws_kn,twa_deg,phase,module,fx_along,fy_across,fz,mx,my,mz\n", diag_out);
         for (std::size_t i = 0; i < results.size(); ++i) write_diag(diag_out, *results[i], diag_rows[i]);

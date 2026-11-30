@@ -157,6 +157,8 @@ struct SteadyResult {
     double heel = std::numeric_limits<double>::quiet_NaN();
     double leeway = std::numeric_limits<double>::quiet_NaN();
     double rudder = std::numeric_limits<double>::quiet_NaN();
+    // N at the hand, Appendages::tiller_load_N() averaged over the window.
+    double tiller_load = std::numeric_limits<double>::quiet_NaN();
     double twa = std::numeric_limits<double>::quiet_NaN();
     double heading_twa = std::numeric_limits<double>::quiet_NaN();
     // The latest window's mean and spread of bsp, heel and leeway whether settled or not, for

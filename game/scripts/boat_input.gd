@@ -16,6 +16,11 @@ const HELM_CENTRE_RATE := 4.0
 const HELM_TAP_STEP := 0.03
 ## Share of the squared stick curve in the blend with the linear one.
 const STICK_EXPO := 0.6
+## Hand load, N, below which the pad stays still, and the load at which it rumbles flat out.
+const RUMBLE_DEADBAND_N := 15.0
+const RUMBLE_FULL_LOAD_N := 120.0
+## Re-issued every frame, so a pad that outlives the game or a lost frame falls quiet on its own.
+const RUMBLE_DURATION_S := 0.1
 
 @export var boat_path: NodePath
 ## Cleared by the camera rig while the right stick orbits the camera, so it does not also trim the
@@ -24,6 +29,11 @@ var pad_backstay_enabled := true
 ## Cleared while a UI panel is open so the d-pad and keys act on the UI alone. The settings action
 ## keeps working so the panel can be closed.
 var controls_enabled := true
+
+## Called as (device, weak_magnitude, strong_magnitude, duration). Replaceable so rumble can be
+## observed without a pad.
+var vibrate_sink: Callable = func(device: int, weak: float, strong: float, duration: float) -> void:
+	Input.start_joy_vibration(device, weak, strong, duration)
 
 var _boat: Node
 var _key_steer_direction := 0.0
@@ -43,6 +53,7 @@ func _process(delta: float) -> void:
 
 	if Input.is_action_just_pressed(&"settings_toggle"):
 		settings_toggled.emit()
+	update_rumble(float(_boat.get_state().get("tiller_load_n", 0.0)), Input.get_connected_joypads())
 	if not controls_enabled:
 		_boat.tiller = _released_helm(_boat.tiller, delta)
 		return
@@ -135,6 +146,21 @@ func _next_helm(current: float, delta: float, fast: bool) -> float:
 		var rate := HELM_FAST_RAMP_RATE if fast else HELM_RAMP_RATE
 		return clampf(current + keys * rate * delta, -1.0, 1.0)
 	return current
+
+
+## 0 inside the deadband, rising linearly to 1 at RUMBLE_FULL_LOAD_N, whichever way the load pulls.
+static func rumble_strength(load_n: float) -> float:
+	return clampf((absf(load_n) - RUMBLE_DEADBAND_N) / (RUMBLE_FULL_LOAD_N - RUMBLE_DEADBAND_N), 0.0, 1.0)
+
+
+## Shakes every given pad in proportion to the tiller load; with no pads, or load inside the
+## deadband, it does nothing.
+func update_rumble(load_n: float, pads: Array) -> void:
+	var strength := rumble_strength(load_n)
+	if strength <= 0.0:
+		return
+	for device in pads:
+		vibrate_sink.call(int(device), strength * 0.5, strength, RUMBLE_DURATION_S)
 
 
 func _stick_curve(x: float) -> float:

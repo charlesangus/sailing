@@ -8,6 +8,7 @@
 #include "sail/hull_forces.hpp"
 #include "sail/rigid_body.hpp"
 #include "sail/simulation.hpp"
+#include "sail/tiller.hpp"
 
 namespace sail {
 
@@ -21,13 +22,16 @@ struct RudderParams {
     // rad and rad/s.
     double max_angle = 0.6;
     double rate = 1.0;
+    // The helmsman's arm between the actuator's angle and the rudder; see Tiller.
+    TillerParams tiller;
     // The keel turns the rudder's inflow by k * alpha_keel; see RudderForceModule.
     double downwash_factor = 0.0;
 };
 
 // Reads the blade as load_foil_force_params(boat_dir, "rudder") does, appendages.json
 // `foils.rudder` stock_position and stock_axis_direction, and controls.json `rudder` max_angle
-// (deg), max_rate (deg/s) and keel_downwash_factor. Throws BoatDataError on a missing or
+// (deg), max_rate (deg/s) and keel_downwash_factor, and `tiller` length (m), arm_stiffness
+// (N/m) and arm_damping (N*s/m). Throws BoatDataError on a missing or
 // malformed file or field, a non-positive angle or rate, a negative factor or a zero axis.
 RudderParams load_rudder_params(const std::filesystem::path& boat_dir,
                                 const Vec3& reference_point = Vec3::Zero());
@@ -37,7 +41,9 @@ RudderParams load_rudder_params(const std::filesystem::path& boat_dir,
 //
 // Rudder angle: each accumulate() first steps the actuator by the simulation time elapsed since
 // the previous accumulate() (Simulation calls it once per fixed step, so by kFixedDt); the first
-// call, a repeated time or a time that runs backwards steps nothing. The blade is then posed by
+// call, a repeated time or a time that runs backwards steps nothing. The actuator's angle is the
+// hand's position, and the tiller then follows it, deflected by the previous accumulate()'s hinge
+// moment; the tiller's angle is the rudder's. The blade is posed by
 // rotating its neutral quarter-chord centre, span and chord directions about the stock axis.
 //
 // Downwash: the keel's angle of attack alpha_k is computed here from the same state, so module
@@ -67,6 +73,9 @@ public:
     RudderActuator& actuator() { return actuator_; }
     // rad, the angle the latest accumulate() used.
     double angle() const { return posed_angle_; }
+    const Tiller& tiller() const { return tiller_; }
+    // N at the hand: the hinge moment through the tiller length.
+    double tiller_load_N() const { return tiller_.load_N(); }
 
     // The blade's evaluation at the latest accumulate(); its alpha is the downwashed one.
     const FoilForces& last_result() const { return last_; }
@@ -96,7 +105,9 @@ private:
     double keel_stall_;
     std::shared_ptr<const WaterCurrent> current_;
     RudderActuator actuator_;
+    Tiller tiller_;
     double posed_angle_ = 0.0;
+    double last_hand_ = 0.0;
     bool has_time_ = false;
     double last_time_ = 0.0;
     double keel_alpha_ = 0.0;
@@ -133,6 +144,7 @@ public:
     double rudder_angle() const { return rudder_.angle(); }
     // N*m; see RudderForceModule::rudder_hinge_moment_Nm.
     double rudder_hinge_moment_Nm() const { return rudder_.rudder_hinge_moment_Nm(); }
+    double tiller_load_N() const { return rudder_.tiller_load_N(); }
 
     // Moves both modules' reference point, e.g. to the new CG; see Simulation::set_body.
     void set_reference_point(const Vec3& point);
