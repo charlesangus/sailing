@@ -30,6 +30,14 @@ TowComponent resolve(const Vec3& force_world, const Vec3& d, const Vec3& n) {
     return c;
 }
 
+WaveLoadParams wave_load_params(const std::filesystem::path& boat_dir, const BoatHydrostatics& hydro,
+                                const HullForceParams& hull, double mass) {
+    WaveLoadParams p = load_wave_load_params(boat_dir, mass);
+    p.triangle_count = hydro.hull_triangles;
+    p.current_reference_point = hull.clr_point;
+    return p;
+}
+
 GroundingParams grounding_params(const Vec3& cg, double mass) {
     GroundingParams p;
     p.reference_point = cg;
@@ -92,6 +100,7 @@ BoatSim::BoatSim(const std::filesystem::path& boat_dir, std::shared_ptr<const Fo
       damping_(load_damping(model_)),
       hull_(resistance_model(boat_dir, options.resistance),
             load_hull_force_params(model_)),
+      wave_loads_(hydrostatics_, wave_load_params(boat_dir, hydro_, hull_.params(), body_.mass)),
       appendages_(section, section, boat_dir, model_.cg()),
       grounding_(load_contact_points(boat_dir), grounding_params(model_.cg(), body_.mass),
                  options.bathymetry),
@@ -101,7 +110,10 @@ BoatSim::BoatSim(const std::filesystem::path& boat_dir, std::shared_ptr<const Fo
       sheets_(load_sheet_params(boat_dir), sails_, wind_),
       windage_(load_windage_params(model_), wind_),
       crew_(load_crew_params(boat_dir, model_)),
-      pushed_crew_(model_.crew_position()) {}
+      pushed_crew_(model_.crew_position()) {
+    body_.pitch_munk_correction = hull_.params().pitch_munk_correction_fraction;
+    damping_.set_immersion(hydrostatics_, body_.mass / params_.density);
+}
 
 std::unique_ptr<BoatSim> BoatSim::load(const std::filesystem::path& boat_dir,
                                        std::shared_ptr<const FoilSection> section,
@@ -125,6 +137,25 @@ void BoatSim::set_bathymetry(std::shared_ptr<const Bathymetry> bathymetry) {
     grounding_.set_seabed(std::move(bathymetry));
 }
 
+void BoatSim::set_ocean(std::shared_ptr<ocean::OceanHeightfield> ocean) {
+    ocean_ = std::move(ocean);
+    ocean_advance_.set_ocean(ocean_);
+    hydrostatics_.set_water(ocean_);
+    set_water_current(ocean_);
+}
+
+void BoatSim::set_water_current(std::shared_ptr<const WaterCurrent> current) {
+    hull_.set_current(current);
+    wave_loads_.set_current(current);
+    appendages_.set_current(current);
+    water_current_ = std::move(current);
+    if (sim_) sim_->set_water_current(water_current_, current_point());
+}
+
+Vec3 BoatSim::current_point() const {
+    return hull_.params().clr_point - hull_.params().reference_point;
+}
+
 void BoatSim::set_controls(const Controls& controls) {
     appendages_.set_controls(controls);
     sheets_.set_controls(controls);
@@ -135,28 +166,45 @@ void BoatSim::set_jib_crew_mode(JibCrewMode mode) {
     sheets_.set_jib_backing(mode != JibCrewMode::off);
 }
 
+template <class Visit>
+void BoatSim::for_each_module(Visit&& visit) {
+    visit("ocean", ocean_advance_);
+    if (aero_) visit("sheets", sheets_);
+    visit("gravity", gravity_);
+    visit("hydrostatics", hydrostatics_);
+    visit("wave_loads", wave_loads_);
+    visit("damping", damping_);
+    visit("hull", hull_);
+    visit("keel", appendages_.keel());
+    visit("rudder", appendages_.rudder());
+    visit("thrust", thrust_);
+    if (grounding_.seabed()) visit("grounding", grounding_);
+    if (aero_) {
+        visit("sails", sails_);
+        visit("windage", windage_);
+    }
+}
+
 Wrench BoatSim::evaluate(const State& state, double t) {
     Wrench w;
-    if (aero_) sheets_.accumulate(state, t, w);
-    gravity_.accumulate(state, t, w);
-    hydrostatics_.accumulate(state, t, w);
-    damping_.accumulate(state, t, w);
-    hull_.accumulate(state, t, w);
-    appendages_.keel().accumulate(state, t, w);
-    appendages_.rudder().accumulate(state, t, w);
-    thrust_.accumulate(state, t, w);
-    if (grounding_.seabed()) grounding_.accumulate(state, t, w);
-    if (aero_) {
-        sails_.accumulate(state, t, w);
-        windage_.accumulate(state, t, w);
-    }
+    for_each_module([&](const char*, ForceModule& module) { module.accumulate(state, t, w); });
     return w;
+}
+
+void BoatSim::evaluate_each(const State& state, double t,
+                            const std::function<void(const char*, const Wrench&)>& visit) {
+    for_each_module([&](const char* name, ForceModule& module) {
+        Wrench w;
+        module.accumulate(state, t, w);
+        visit(name, w);
+    });
 }
 
 Vec3 BoatSim::apply_crew(double y, double z, CrewPosture posture) {
     const Vec3 old_cg = model_.cg();
     model_.set_crew_position(y, z);
     body_ = model_.body_properties();
+    body_.pitch_munk_correction = hull_.params().pitch_munk_correction_fraction;
     const Vec3 shift = model_.cg() - old_cg;
     const Vec3& cg = model_.cg();
     params_.reference_point = cg;
@@ -176,7 +224,10 @@ Vec3 BoatSim::apply_crew(double y, double z, CrewPosture posture) {
 
 void BoatSim::update_crew(double y, double z, CrewPosture posture) {
     const Vec3 shift = apply_crew(y, z, posture);
-    if (sim_) sim_->set_body(body_, shift);
+    if (sim_) {
+        sim_->set_body(body_, shift);
+        sim_->set_water_current_point(current_point());
+    }
 }
 
 const CrewPosition& BoatSim::step_crew(double dt, const WindField& wind) {
@@ -252,9 +303,12 @@ Simulation& BoatSim::start_with_crew(const State& initial) {
     sheets_.reset(sheets_.controls().reef);
     jib_crew_.reset();
     sim_.emplace(body_, initial);
+    sim_->set_water_current(water_current_, current_point());
+    sim_->add_module(ocean_advance_);
     if (aero_) sim_->add_module(sheets_);
     sim_->add_module(gravity_);
     sim_->add_module(hydrostatics_);
+    sim_->add_module(wave_loads_);
     sim_->add_module(damping_);
     sim_->add_module(hull_);
     appendages_.add_to(*sim_);

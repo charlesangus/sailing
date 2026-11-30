@@ -7,6 +7,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <numbers>
 #include <utility>
 
@@ -57,6 +58,17 @@ double Options::number(std::string_view name, double fallback) const {
         throw UsageError("option '" + std::string(name) + "' expects a number, got '" + *text + "'");
     }
     return v;
+}
+
+std::shared_ptr<sail::ocean::OceanHeightfield> make_wind_sea(double hs, double tp, double from_deg,
+                                                             std::uint64_t seed) {
+    sail::ocean::WindSeaParams sea;
+    sea.from_direction_deg = from_deg;
+    sea.hs_override_m = hs;
+    sea.tp_override_s = tp;
+    const sail::ocean::OceanSpectrum spectrum(sea, std::nullopt);
+    const sail::ocean::OceanAmplitudes amplitudes(spectrum, seed);
+    return std::make_shared<sail::ocean::OceanHeightfield>(amplitudes);
 }
 
 ConfigChoice parse_config(const std::optional<std::string>& value) {

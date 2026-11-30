@@ -120,6 +120,54 @@ Vec6 heel_force(const HeelMass& h, const Vec6& nu) {
     return f;
 }
 
+// The heel frame's y axis in the body frame, the axis the heeled added mass's pitch terms are
+// about.
+Vec3 pitch_axis(const BodyProperties& body, const Mat3& rotation) {
+    if (body.heel_scale.empty()) return Vec3::UnitY();
+    const double heel = heel_angle(rotation);
+    return Vec3(0.0, std::cos(heel), -std::sin(heel));
+}
+
+// The pitch Munk correction P(nu) and its Jacobian, for the body-frame added mass `added`.
+struct PitchMunk {
+    Mat6 added;
+    Vec3 axis;
+    double fraction = 0.0;
+
+    Vec6 operator()(const Vec6& nu) const {
+        Vec6 out = Vec6::Zero();
+        if (fraction == 0.0) return out;
+        const Vec3 p = added.topRows<3>() * nu;
+        const Vec3 v = nu.head<3>();
+        out.head<3>() = fraction * axis.dot(nu.tail<3>()) * axis.cross(p);
+        out.tail<3>() = fraction * axis.dot(v.cross(p)) * axis;
+        return out;
+    }
+
+    Mat6 jacobian(const Vec6& nu) const {
+        Mat6 out = Mat6::Zero();
+        if (fraction == 0.0) return out;
+        const Eigen::Matrix<double, 3, 6> by_nu = added.topRows<3>();
+        const Vec3 p = by_nu * nu;
+        const Mat3 e = skew(axis);
+        Eigen::Matrix<double, 1, 6> spin = Eigen::Matrix<double, 1, 6>::Zero();
+        spin.tail<3>() = axis.transpose();
+        Eigen::Matrix<double, 3, 6> cross_by_nu = skew(nu.head<3>()) * by_nu;
+        cross_by_nu.leftCols<3>() -= skew(p);
+        out.topRows<3>() = fraction * ((e * p) * spin + axis.dot(nu.tail<3>()) * e * by_nu);
+        out.bottomRows<3>() = fraction * axis * (axis.transpose() * cross_by_nu);
+        return out;
+    }
+};
+
+PitchMunk pitch_munk(const BodyProperties& body, const Mat3& rotation, const Mat6& mass) {
+    PitchMunk out;
+    out.added = mass - body.rigid_mass();
+    out.axis = pitch_axis(body, rotation);
+    out.fraction = body.pitch_munk_correction;
+    return out;
+}
+
 }  // namespace
 
 Vec6 gyroscopic(const Mat6& m, const Vec6& nu) {
@@ -146,38 +194,61 @@ Mat6 BodyProperties::generalised_mass(const Mat3& rotation) const {
     return heel_mass(*this, rotation).mass;
 }
 
+Vec6 gyroscopic(const BodyProperties& body, const Mat3& rotation, const Vec6& nu) {
+    const Mat6 m = body.generalised_mass(rotation);
+    return gyroscopic(m, nu) - pitch_munk(body, rotation, m)(nu);
+}
+
 Vec6 heel_force(const BodyProperties& body, const Mat3& rotation, const Vec6& nu) {
     if (body.heel_scale.empty()) return Vec6::Zero();
     return heel_force(heel_mass(body, rotation), nu);
 }
 
-void integrate_step(const BodyProperties& body, const Wrench& wrench, double dt, State& state) {
+Vec6 inertial_force(const BodyProperties& body, const Mat3& rotation, const Vec6& nu,
+                    const WaterFlow& flow) {
+    const Vec3 current = rotation.transpose() * flow.velocity;
+    const Vec3 acceleration = rotation.transpose() * flow.acceleration;
+    Vec6 relative = nu;
+    relative.head<3>() -= current;
+    Vec6 frame = Vec6::Zero();
+    frame.head<3>() = body.mass * acceleration;
+    Vec6 current_rate = Vec6::Zero();
+    current_rate.head<3>() = acceleration - nu.tail<3>().cross(current);
+    return body.generalised_mass(rotation) * current_rate - frame -
+           gyroscopic(body, rotation, relative) + heel_force(body, rotation, relative);
+}
+
+void integrate_step(const BodyProperties& body, const Wrench& wrench, double dt, State& state,
+                    const WaterFlow& flow) {
+    const Mat3 rotation = state.rotation();
     Vec6 nu;
-    nu << state.linear_velocity, state.angular_velocity;
+    nu << state.linear_velocity - rotation.transpose() * flow.velocity, state.angular_velocity;
     Vec6 tau;
-    tau << wrench.force, wrench.moment;
+    tau << wrench.force - body.mass * (rotation.transpose() * flow.acceleration), wrench.moment;
     const bool heeled = !body.heel_scale.empty();
     HeelMass h;
     if (heeled) {
-        h = heel_mass(body, state.rotation());
+        h = heel_mass(body, rotation);
     } else {
         h.mass = body.generalised_mass();
     }
     const Mat6& m = h.mass;
+    const PitchMunk munk = pitch_munk(body, rotation, m);
     const auto configuration_force = [&](const Vec6& x) {
         return heeled ? heel_force(h, x) : Vec6::Zero().eval();
     };
+    const auto coriolis = [&](const Vec6& x) { return (gyroscopic(m, x) - munk(x)).eval(); };
 
     // An explicit gyroscopic term pumps energy into any spin off a principal axis. At the
     // midpoint velocity it does no work, nu_mid . C(nu_mid) nu_mid = 0, so kinetic energy and
     // the momentum norms are conserved to the Newton tolerance. The heel force is taken at nu'
     // and the starting pose, as symplectic Euler takes dH/dq.
-    Vec6 next = nu + dt * m.ldlt().solve(tau - gyroscopic(m, nu) + configuration_force(nu));
+    Vec6 next = nu + dt * m.ldlt().solve(tau - coriolis(nu) + configuration_force(nu));
     for (int i = 0; i < kMaxNewtonIterations; ++i) {
         const Vec6 mid = 0.5 * (nu + next);
         const Vec6 residual =
-            m * (next - nu) + dt * (gyroscopic(m, mid) - tau - configuration_force(next));
-        Mat6 jacobian = m + 0.5 * dt * gyroscopic_jacobian(m, mid);
+            m * (next - nu) + dt * (coriolis(mid) - tau - configuration_force(next));
+        Mat6 jacobian = m + 0.5 * dt * (gyroscopic_jacobian(m, mid) - munk.jacobian(mid));
         if (heeled) jacobian.bottomRows<3>() -= dt * h.gradient * (h.slope * next).transpose();
         const Vec6 delta = jacobian.partialPivLu().solve(residual);
         next -= delta;
@@ -186,7 +257,8 @@ void integrate_step(const BodyProperties& body, const Wrench& wrench, double dt,
     const Vec3 v_new = next.head<3>();
     const Vec3 w_new = next.tail<3>();
 
-    state.position += dt * (state.orientation * v_new);
+    const Vec3 current_end = flow.velocity + dt * flow.acceleration;
+    state.position += dt * (state.orientation * v_new + current_end);
 
     // Body-frame angular velocity composes on the right; the exact exponential keeps the
     // update a pure rotation for any step size.
@@ -209,7 +281,7 @@ void integrate_step(const BodyProperties& body, const Wrench& wrench, double dt,
             dt * (0.5 * (nu + next)).dot(heel_force(h, next)) + kinetic - 0.5 * p.dot(next);
         if (kinetic > 0.0) carried *= std::sqrt(std::max(0.0, 1.0 - error / kinetic));
     }
-    state.linear_velocity = carried.head<3>();
+    state.linear_velocity = carried.head<3>() + state.rotation().transpose() * current_end;
     state.angular_velocity = carried.tail<3>();
 }
 

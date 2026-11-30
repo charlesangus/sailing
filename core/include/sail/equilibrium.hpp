@@ -15,7 +15,9 @@ namespace sail {
 // The floating geometry of a boat dossier: canoe body and appendages as one mesh in the hull
 // frame, with the corrections for volume those meshes count twice.
 struct BoatHydrostatics {
+    // The canoe body's triangles first, then the appendages'.
     TriMesh mesh;
+    std::size_t hull_triangles = 0;
     std::vector<VolumeCorrection> corrections;
 
     // Parameters for `model`: its water density, its CG as the reference point, and the

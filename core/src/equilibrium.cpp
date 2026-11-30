@@ -76,6 +76,7 @@ BoatHydrostatics load_boat_hydrostatics(const std::filesystem::path& boat_dir) {
 
     BoatHydrostatics boat;
     boat.mesh = load_obj(boat_dir / "hull_physics.obj");
+    boat.hull_triangles = boat.mesh.triangles.size();
     append_mesh(boat.mesh, load_obj(appendages));
     const std::vector<std::string> keel_name = {"keel"};
     const TriMesh keel = load_obj(appendages, keel_name);

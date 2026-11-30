@@ -4,6 +4,7 @@
 #include <optional>
 
 #include <godot_cpp/classes/node3d.hpp>
+#include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/variant/basis.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
@@ -13,6 +14,9 @@
 #include <sail/boat_sim.hpp>
 #include <sail/controls.hpp>
 #include <sail/gusts.hpp>
+#include <sail/ocean/heightfield.hpp>
+
+#include "ocean_gpu.hpp"
 
 namespace sailgd {
 
@@ -57,6 +61,19 @@ public:
     godot::PackedFloat32Array get_gust_grid(const godot::Vector3& centre, double size_m,
                                             int n) const;
 
+    // The sea the hull floats on, built from the OceanGpu's amplitudes so that the GPU ocean
+    // showing the same OceanGpu matches it; null for flat water. A sailing boat takes the new
+    // surface at once and keeps its state; one that has not stepped yet restarts in place on it.
+    void set_ocean(const godot::Ref<OceanGpu>& ocean);
+    godot::Ref<OceanGpu> get_ocean() const { return ocean_; }
+    // s, the simulation time of the pose the node shows, blended between fixed steps as the
+    // transform is: the time base for anything drawn with the boat. 0 with no boat.
+    double get_sim_time() const;
+    // m, the physics water height (Godot Y) under each point's (x, z) at get_sim_time(), in the
+    // order given; all 0 for flat water or no boat.
+    godot::PackedFloat32Array get_physics_water_heights(
+        const godot::PackedVector3Array& points) const;
+
     // True: the crew releases and trims the jib sheets through a tack or gybe. False: the player
     // does, and the jib backs until the old sheet is released. The crew moves across either way.
     void set_crew_auto_jib(bool on);
@@ -82,6 +99,7 @@ public:
     bool set_controls_from_dictionary(const godot::Dictionary& controls);
     godot::Dictionary get_controls() const;
 
+    // Restarts at the flat-water equilibrium raised by the sea's height under `position` at t 0.
     bool reset_boat(const godot::Vector3& position, double heading_deg, double speed_mps = 0.0);
     int step_seconds(double seconds);
 
@@ -126,6 +144,10 @@ private:
     std::unique_ptr<sail::BoatSim> boat_;
     std::shared_ptr<const sail::WindField> wind_;
     std::shared_ptr<const sail::GustWind> gust_;
+    godot::Ref<OceanGpu> ocean_;
+    std::shared_ptr<sail::ocean::OceanHeightfield> heightfield_;
+    // The overlay's copy of the physics sea, advanced to get_sim_time() rather than the step time.
+    mutable std::unique_ptr<sail::ocean::OceanHeightfield> overlay_field_;
     sail::GustParams gust_params_;
     double wind_speed_mps_ = 0.0;
     double wind_from_deg_ = 0.0;

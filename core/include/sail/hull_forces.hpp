@@ -8,20 +8,9 @@
 #include "sail/mass_model.hpp"
 #include "sail/rigid_body.hpp"
 #include "sail/simulation.hpp"
+#include "sail/water_current.hpp"
 
 namespace sail {
-
-// Velocity of the water, world frame, m/s, at a world point and time t seconds.
-class WaterCurrent {
-public:
-    virtual ~WaterCurrent() = default;
-    virtual Vec3 velocity(const Vec3& world_point, double t) const = 0;
-};
-
-class StillWater final : public WaterCurrent {
-public:
-    Vec3 velocity(const Vec3&, double) const override { return Vec3::Zero(); }
-};
 
 struct HullForceParams {
     // kg/m^3
@@ -45,6 +34,9 @@ struct HullForceParams {
     // upright added mass. Heeled, the integrator's own Munk moment comes from the heel-frame mass,
     // so the cancellation is exactly f only upright.
     double munk_correction_fraction = 0.0;
+    // Fraction of the ideal-fluid Munk pitch moment the integrator leaves out; BoatSim sets it as
+    // BodyProperties::pitch_munk_correction, which applies it where the moment arises.
+    double pitch_munk_correction_fraction = 0.0;
     // c of the heel-induced yaw moment c * u_ax * |u_ax| * sin(heel), kg*m.
     double heel_yaw_coefficient = 0.0;
     // kg, the surge and sway diagonal of the body's upright added mass.
@@ -108,9 +100,9 @@ struct HullForceResult {
 // atan2, and below blend_speed the leeway terms fade to zero.
 //
 // Force modules add no Munk terms, yet this one adds the yaw moment
-// +f (A_sway - A_surge) u v, with u and v the body-frame CG velocity the integrator uses (no
-// current, no yaw-rate arm), so it is exactly -f times the integrator's term before the fade-in by
-// smoothstep(U / blend_speed). It is not a second Munk term but a lift correction to
+// +f (A_sway - A_surge) u v, with u and v the body-frame water-relative CG velocity the
+// integrator uses (no yaw-rate arm), so it is exactly -f times the integrator's term before the
+// fade-in by smoothstep(U / blend_speed). It is not a second Munk term but a lift correction to
 // the integrator's: the integrator applies the full ideal-fluid moment -(A_sway - A_surge) u v from
 // the constant added mass, which assumes attached potential flow over the whole body. A lifting
 // canoe body sheds its cross-flow from about the maximum section aft, and slender-body theory with
@@ -127,6 +119,9 @@ public:
                     std::shared_ptr<const WaterCurrent> current = nullptr);
 
     void accumulate(const State& state, double t, Wrench& wrench) override;
+
+    // Null means still water.
+    void set_current(std::shared_ptr<const WaterCurrent> current);
 
     const HullForceResult& last_result() const { return last_; }
     const HullForceParams& params() const { return params_; }

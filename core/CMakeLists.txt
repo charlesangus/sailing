@@ -25,12 +25,15 @@ add_library(sailcore STATIC
     src/hydrostatics.cpp
     src/mass_model.cpp
     src/mesh.cpp
+    src/ocean/heightfield.cpp
+    src/ocean/spectrum.cpp
     src/rigid_body.cpp
     src/sails.cpp
     src/sheets.cpp
     src/simulation.cpp
     src/stb_image_impl.cpp
     src/version.cpp
+    src/wave_loads.cpp
     src/wind.cpp
     src/windage.cpp
 )
@@ -39,7 +42,7 @@ target_include_directories(sailcore
     PUBLIC include
     PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
-target_link_libraries(sailcore PUBLIC Eigen3::Eigen PRIVATE nlohmann_json::nlohmann_json stb::image)
+target_link_libraries(sailcore PUBLIC Eigen3::Eigen PRIVATE nlohmann_json::nlohmann_json pocketfft::pocketfft stb::image)
 target_compile_features(sailcore PUBLIC cxx_std_20)
 set_target_properties(sailcore PROPERTIES POSITION_INDEPENDENT_CODE ON)
 sail_enable_warnings(sailcore)
@@ -69,6 +72,7 @@ if(SAIL_BUILD_TESTS)
         tests/test_grounding.cpp
         tests/test_gusts.cpp
         tests/test_harness.cpp
+        tests/test_heightfield.cpp
         tests/test_hull_forces.cpp
         tests/test_hull_resistance.cpp
         tests/test_hydrostatics.cpp
@@ -83,7 +87,11 @@ if(SAIL_BUILD_TESTS)
         tests/test_rigid_body.cpp
         tests/test_sails.cpp
         tests/test_sheets.cpp
+        tests/test_spectrum.cpp
         tests/test_version.cpp
+        tests/test_wave_hydrostatics.cpp
+        tests/test_wave_inflow.cpp
+        tests/test_wave_loads.cpp
         tests/test_wind.cpp
         tests/test_windage.cpp
     )
@@ -94,9 +102,10 @@ if(SAIL_BUILD_TESTS)
     )
     sail_enable_warnings(sailcore_tests)
     sail_optimise_debug(sailcore_tests)
-    doctest_discover_tests(sailcore_tests TEST_SPEC "*;--test-case-exclude=j80_polar*,j80_tack*,j80_gybe*")
-    # The reduced-polar regression, the tack and the gybe simulate minutes of sailing, so they
-    # carry the `slow` label that `ctest -L slow` selects, and it is Release-only (see the test).
+    doctest_discover_tests(sailcore_tests TEST_SPEC "*;--test-case-exclude=j80_polar*,j80_tack*,j80_gybe*,wave_loads_slow*,wave_hydro_slow*")
+    # The reduced-polar regression, the tack, the gybe, the ten-minute wave-load run and the
+    # added-resistance sweep simulate minutes of sailing, so they carry the `slow` label that `ctest -L slow` selects; the polar
+    # regression is Release-only (see the test).
     doctest_discover_tests(sailcore_tests
         TEST_SPEC "j80_polar*"
         TEST_PREFIX "slow."
@@ -107,6 +116,14 @@ if(SAIL_BUILD_TESTS)
         PROPERTIES LABELS slow TIMEOUT 900)
     doctest_discover_tests(sailcore_tests
         TEST_SPEC "j80_gybe*"
+        TEST_PREFIX "slow."
+        PROPERTIES LABELS slow TIMEOUT 900)
+    doctest_discover_tests(sailcore_tests
+        TEST_SPEC "wave_loads_slow*"
+        TEST_PREFIX "slow."
+        PROPERTIES LABELS slow TIMEOUT 900)
+    doctest_discover_tests(sailcore_tests
+        TEST_SPEC "wave_hydro_slow*"
         TEST_PREFIX "slow."
         PROPERTIES LABELS slow TIMEOUT 900)
 endif()

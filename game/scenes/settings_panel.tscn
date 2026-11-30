@@ -6,3 +6,4 @@
 script = ExtResource("1_settings")
 boat_path = NodePath("../Boat")
 input_path = NodePath("../Boat/BoatInput")
+ocean_path = NodePath("../Ocean")

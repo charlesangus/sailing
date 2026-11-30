@@ -205,6 +205,9 @@ public:
 
     void accumulate(const State& state, double t, Wrench& wrench) override;
 
+    // Null means still water.
+    void set_current(std::shared_ptr<const WaterCurrent> current);
+
     const FoilForces& last_result() const { return last_; }
     const Wrench& last_wrench() const { return last_wrench_; }
     const Foil& foil() const { return foil_; }

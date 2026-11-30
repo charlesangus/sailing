@@ -1,5 +1,6 @@
 #include "sail/damping.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -7,6 +8,7 @@
 
 #include "dossier_json.hpp"
 #include "sail/gravity.hpp"
+#include "sail/hydrostatics.hpp"
 
 namespace sail {
 
@@ -108,7 +110,21 @@ DampingCoefficients load_damping(const MassModel& model) {
 DampingModule::DampingModule(const DampingCoefficients& coefficients)
     : coefficients_(coefficients) {}
 
+void DampingModule::set_immersion(const HydrostaticsModule& hydrostatics,
+                                  double reference_volume) {
+    if (!(reference_volume > 0.0) || !std::isfinite(reference_volume)) {
+        throw std::invalid_argument("DampingModule: reference volume must be positive");
+    }
+    hydrostatics_ = &hydrostatics;
+    reference_volume_ = reference_volume;
+}
+
 void DampingModule::accumulate(const State& state, double, Wrench& wrench) {
+    immersion_fraction_ = 1.0;
+    if (hydrostatics_) {
+        const double ratio = hydrostatics_->last_result().volume / (kFullImmersion * reference_volume_);
+        immersion_fraction_ = std::clamp(ratio, 0.0, 1.0);
+    }
     const Mat3 rot = state.rotation();
     const Vec3 body_x = rot.col(0);
     const double heading = std::atan2(body_x.y(), body_x.x());
@@ -120,9 +136,10 @@ void DampingModule::accumulate(const State& state, double, Wrench& wrench) {
     const double roll_rate = x_h.dot(omega_world);
     const double pitch_rate = y_h.dot(omega_world);
 
-    const double heave = damping_force(coefficients_.heave, multipliers_[0], heave_rate);
-    const double roll = damping_force(coefficients_.roll, multipliers_[1], roll_rate);
-    const double pitch = damping_force(coefficients_.pitch, multipliers_[2], pitch_rate);
+    const double f = immersion_fraction_;
+    const double heave = damping_force(coefficients_.heave, f * multipliers_[0], heave_rate);
+    const double roll = damping_force(coefficients_.roll, f * multipliers_[1], roll_rate);
+    const double pitch = damping_force(coefficients_.pitch, f * multipliers_[2], pitch_rate);
 
     wrench.force += rot.transpose() * Vec3(0.0, 0.0, heave);
     wrench.moment += rot.transpose() * (roll * x_h + pitch * y_h);
