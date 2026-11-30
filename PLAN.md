@@ -69,8 +69,8 @@ boat are out.
 | M6 | Flat-Water Sandbox | done | M5 | bosley | E3 | | [M6-flat-water-sandbox.md](PLAN/MILESTONES/M6-flat-water-sandbox.md) |
 | M7 | Wind Field and Tacking | done | M6 | bosley | E2 | | [M7-wind-field-and-tacking.md](PLAN/MILESTONES/M7-wind-field-and-tacking.md) |
 | M8 | FFT Ocean and Waves | doing | M7 | bosley | E2 | uat | [M8-fft-ocean-and-waves.md](PLAN/MILESTONES/M8-fft-ocean-and-waves.md) |
-| M9 | Sail Cloth and Telltales | todo | M7 | | E3 | | [M9-sail-cloth-and-telltales.md](PLAN/MILESTONES/M9-sail-cloth-and-telltales.md) |
-| M10 | Helm Feel and Instruments | todo | M7 | | E3 | | [M10-helm-feel-and-instruments.md](PLAN/MILESTONES/M10-helm-feel-and-instruments.md) |
+| M9 | Sail Cloth and Telltales | doing | M7 | bosley | E3 | | [M9-sail-cloth-and-telltales.md](PLAN/MILESTONES/M9-sail-cloth-and-telltales.md) |
+| M10 | Helm Feel and Instruments | doing | M7 | bosley | E3 | | [M10-helm-feel-and-instruments.md](PLAN/MILESTONES/M10-helm-feel-and-instruments.md) |
 | M13 | Hull Hydrodynamics Refinement | todo | M15 | | E1 | | [M13-hull-hydrodynamics-refinement.md](PLAN/MILESTONES/M13-hull-hydrodynamics-refinement.md) |
 | M14 | Appendage and Sail Fidelity | todo | M13 | | E1 | | [M14-appendage-and-sail-fidelity.md](PLAN/MILESTONES/M14-appendage-and-sail-fidelity.md) |
 | M15 | Wave Physics Polish | todo | M8 | | E2 | | [M15-wave-physics-polish.md](PLAN/MILESTONES/M15-wave-physics-polish.md) |
