@@ -69,6 +69,12 @@ RudderParams load_rudder_params(const std::filesystem::path& boat_dir,
     const Node ctl = ctl_doc.root().at("rudder");
     p.max_angle = ctl.at("max_angle").positive_value() * kDeg;
     p.rate = ctl.at("max_rate").positive_value() * kDeg;
+    const Node tiller = ctl.at("tiller");
+    p.tiller.length = tiller.at("length").positive_value();
+    p.tiller.stiffness = tiller.at("arm_stiffness").positive_value();
+    const Node damping = tiller.at("arm_damping");
+    p.tiller.damping = damping.value();
+    if (!(p.tiller.damping >= 0.0)) damping.at("value").fail("expected a non-negative number");
     const Node k = ctl.at("keel_downwash_factor");
     p.downwash_factor = k.value();
     if (!(p.downwash_factor >= 0.0)) k.at("value").fail("expected a non-negative number");
@@ -83,7 +89,8 @@ RudderForceModule::RudderForceModule(std::shared_ptr<const FoilSection> section,
       keel_(keel.params().geometry),
       keel_stall_(keel.stall_angle()),
       current_(current ? std::move(current) : std::make_shared<StillWater>()),
-      actuator_(params_.max_angle, params_.rate) {
+      actuator_(params_.max_angle, params_.rate),
+      tiller_(params_.tiller, params_.max_angle) {
     params_.stock_axis.normalize();
     pose(0.0);
 }
@@ -97,9 +104,12 @@ void RudderForceModule::set_downwash_factor(double k) {
 
 void RudderForceModule::reset(double angle) {
     actuator_.reset(angle);
+    tiller_.reset(angle);
+    last_hand_ = actuator_.angle();
+    hinge_moment_ = 0.0;
     has_time_ = false;
     last_time_ = 0.0;
-    pose(actuator_.angle());
+    pose(tiller_.angle());
 }
 
 void RudderForceModule::pose(double angle) {
@@ -112,10 +122,19 @@ void RudderForceModule::pose(double angle) {
 }
 
 void RudderForceModule::accumulate(const State& state, double t, Wrench& wrench) {
-    if (has_time_ && t > last_time_) actuator_.step(t - last_time_);
+    // A hand position that moved without a step was reset through actuator(), so the tiller
+    // goes there too instead of lagging toward it.
+    if (actuator_.angle() != last_hand_) tiller_.reset(actuator_.angle());
+    if (has_time_ && t > last_time_) {
+        const double dt = t - last_time_;
+        actuator_.step(dt);
+        tiller_.set_command(actuator_.angle());
+        tiller_.step(dt, hinge_moment_);
+    }
+    last_hand_ = actuator_.angle();
     has_time_ = true;
     last_time_ = t;
-    if (actuator_.angle() != posed_angle_) pose(actuator_.angle());
+    if (tiller_.angle() != posed_angle_) pose(tiller_.angle());
 
     const Mat3 rot = state.rotation();
     const Vec3& ref = params_.foil.reference_point;

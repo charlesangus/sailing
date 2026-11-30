@@ -26,7 +26,8 @@ double tolerance(const SettleChannel& c, double v, double mean) {
     return v + c.relative * std::abs(mean);
 }
 
-enum Channel : std::size_t { kBsp, kHeel, kLeeway, kVmg, kRudder, kTwa, kHeadingTwa, kChannels };
+enum Channel : std::size_t { kBsp, kHeel, kLeeway, kVmg, kRudder, kTwa, kHeadingTwa,
+                           kTillerLoad, kChannels };
 
 struct Coordinate {
     double Controls::*member;
@@ -285,7 +286,8 @@ SteadyResult evaluate_steady(BoatSim& boat, const SteadyRequest& request,
     const Vec3 upwind = to_norm > 0.0 ? Vec3(-to.x() / to_norm, -to.y() / to_norm, 0.0)
                                       : Vec3::Zero();
 
-    SettleDetector detector({sp.bsp, sp.heel, sp.leeway, {}, {}, {}, {}}, window, max_tail_ratio);
+    SettleDetector detector({sp.bsp, sp.heel, sp.leeway, {}, {}, {}, {}, {}}, window,
+                            max_tail_ratio);
     SteadyResult out;
     std::array<double, kChannels> sample{};
     bool settled = false;
@@ -316,6 +318,7 @@ SteadyResult evaluate_steady(BoatSim& boat, const SteadyRequest& request,
             sample[kLeeway] = speed > 1e-6 ? std::atan2(across, along) : 0.0;
             sample[kVmg] = v.dot(upwind);
             sample[kRudder] = boat.appendages().rudder_angle();
+            sample[kTillerLoad] = boat.appendages().tiller_load_N();
             sample[kTwa] = course_true_wind_angle(n, *wind, sim.time());
             sample[kHeadingTwa] = true_wind_angle(n, *wind, sim.time());
             detector.push(sample);
@@ -339,6 +342,7 @@ SteadyResult evaluate_steady(BoatSim& boat, const SteadyRequest& request,
         out.heel = detector.mean(kHeel);
         out.leeway = detector.mean(kLeeway);
         out.rudder = detector.mean(kRudder);
+        out.tiller_load = detector.mean(kTillerLoad);
         out.twa = detector.mean(kTwa);
         out.heading_twa = detector.mean(kHeadingTwa);
     }

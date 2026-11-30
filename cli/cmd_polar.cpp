@@ -57,9 +57,13 @@ constexpr const char* kUsage =
     "\n"
     "Columns: tws_kn, twa_deg (the course TWA held), twa_heading_deg (the heading's, settled\n"
     "mean), bsp_kn, vmg_kn (bsp along the true wind, negative downwind), heel_deg (negative to\n"
-    "port), leeway_deg (positive to leeward on starboard tack), rudder_deg, settled, the trim\n"
+    "port), leeway_deg (positive to leeward on starboard tack), rudder_deg (positive with the tiller\n"
+    "to port, so weather helm on these starboard-tack points is negative), settled, the trim\n"
     "(mainsheet, traveler, backstay, jib_sheet, jib_car, reef), evaluations, sim_time_s, and kind\n"
-    "as orc_polar.csv.\n"
+    "as orc_polar.csv, then tiller_load_N (N at the hand through the tiller length, signed like\n"
+    "the rudder hinge moment: positive when the hand holds the tiller against a pull toward\n"
+    "port, so weather helm on starboard tack reads positive). It is appended last so existing\n"
+    "consumers keep their columns.\n"
     "Wall times go to stderr. The exit status is 3 when any point did not settle.\n";
 
 struct Flags {
@@ -105,12 +109,12 @@ void write_row(std::FILE* out, const PolarPointResult& p) {
     const sail::Controls& t = p.best.trim;
     std::fprintf(out,
                  "%.6g,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.0f,%d,%.2f,"
-                 "%s\n",
+                 "%s,%.2f\n",
                  p.tws / kKnot, deg(p.twa), deg(s.heading_twa), s.bsp / kKnot, s.vmg / kKnot,
                  deg(s.heel),
                  deg(s.leeway), deg(s.rudder), s.settled ? 1 : 0, t.mainsheet, t.traveler,
                  t.backstay, t.jib_sheet_port, t.jib_car, t.reef, p.evaluations, p.sim_time,
-                 sail::harness::polar_kind_name(p.kind));
+                 sail::harness::polar_kind_name(p.kind), s.tiller_load);
 }
 
 int polar(const Options& options) {
@@ -211,7 +215,8 @@ int polar(const Options& options) {
 
     std::fputs(
         "tws_kn,twa_deg,twa_heading_deg,bsp_kn,vmg_kn,heel_deg,leeway_deg,rudder_deg,settled,"
-        "mainsheet,traveler,backstay,jib_sheet,jib_car,reef,evaluations,sim_time_s,kind\n",
+        "mainsheet,traveler,backstay,jib_sheet,jib_car,reef,evaluations,sim_time_s,kind,"
+        "tiller_load_N\n",
         out);
     bool all_settled = true;
     for (const auto& r : results) {
