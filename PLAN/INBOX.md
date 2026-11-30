@@ -1,9 +1,5 @@
 ## Pending
 
-### 2026-11-29T21:00:00Z — change-request
-- refs: none
-- Follow-ups from M8 - FFT Ocean and Waves wave calibration (docs/calibration/waves.md): (1) roll Munk correction analogous to the new pitch one (hull_forces.json entry; (A33−A22)·v·w is uncorrected); (2) `sailsim polar` crewed pass should score on a window or seed different from the one its course search and re-trim were tuned on (worth up to ~3 points of head-sea loss); (3) add a speed-through-water column in waves (BSP over ground includes ~2.3 kn wave transport when surfing); (4) per-component rather than per-cascade depth decay of wave pressure and orbital velocity if accuracy at short wavelengths matters.
-
 ### 2026-11-29T22:30:00Z — change-request
 - refs: none
 - Follow-up from M8 - FFT Ocean and Waves (M8.P2.T9): heave added mass is constant in core/src/rigid_body.cpp, so a hull clear of the water still carries A33 ≈ 6990 kg against 1809 kg body mass and falls at ~0.26 g. Make added mass scale with immersion (e.g. the damping module's immersion fraction), alongside the pending heave_scale reduction (1.0 → ~0.4–0.5) request; re-check heave period, the polar and the Hs 3 m stability test.
