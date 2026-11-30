@@ -11,6 +11,7 @@
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/packed_color_array.hpp>
 #include <godot_cpp/variant/node_path.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
@@ -21,6 +22,7 @@
 #include <sail/sails.hpp>
 #include <sailvis/cloth.hpp>
 #include <sailvis/sail_mesh.hpp>
+#include <sailvis/telltale.hpp>
 
 namespace sailgd {
 
@@ -45,6 +47,15 @@ class SailBoat;
 // growing from a bubble to flogging as its angle of attack falls to zero; a stalled strip adds a
 // smaller one at the leech. Both scale with the strip's dynamic pressure and are computed once per
 // strip, so the per-triangle cost is two multiply-adds.
+//
+// Telltales ride on the cloth: pairs of short verlet ribbons, one on each face, at three heights
+// along the jib's luff and at four along the main's leech. Each is rooted once, at build, on the
+// cloth particle nearest its place in the sail's chord/span coordinates. Every stepped frame the
+// state function of sailvis maps the strip angle of attack, interpolated to the telltale's height,
+// to streaming, lifting, stalling or curling, and the ribbon follows it on the main thread in
+// finish(), on a clock that advances with the cloth's steps at a rate set by the sim's apparent
+// wind speed. They are drawn as one ribbon surface on a child node, red on the port face and green
+// on the starboard.
 //
 // A reefing sail keeps its current mesh with the pins scaled about the tack, so the cloth gathers
 // or stretches through the transition, and swaps to the other mesh once the reef reaches it.
@@ -109,6 +120,8 @@ public:
     // Per strip, foot to head: the pressure applied (Pa, before the chordwise shape) and the
     // luff and flutter state it was read with.
     godot::Array get_strip_loads() const;
+    // Per telltale, in the order of build: the TelltaleState it was last stepped in.
+    godot::PackedInt32Array get_telltale_states() const;
     // The clew particle in global coordinates.
     godot::Vector3 get_clew_global() const;
     // Whether the extension was built with NDEBUG, as the release presets are; the frame cost is
@@ -119,8 +132,25 @@ protected:
     static void _bind_methods();
 
 private:
+    struct Telltale {
+        std::uint32_t root = 0;
+        // The particles a little toward the luff and toward the leech of the root, for the local
+        // chord direction.
+        std::uint32_t behind = 0;
+        std::uint32_t ahead = 0;
+        float v = 0.0f;
+        // +1 on the port face, -1 on the starboard.
+        float side = 1.0f;
+        float length = 0.1f;
+        sailvis::TelltaleRole role = sailvis::TelltaleRole::jib_luff;
+        sailvis::TelltaleState state = sailvis::TelltaleState::streaming;
+        sailvis::Ribbon ribbon;
+        bool primed = false;
+    };
+
     struct SailShape {
         sailvis::SailMesh mesh;
+        std::vector<Telltale> telltales;
         double reef = 1.0;
         std::vector<std::uint32_t> pins;
         std::vector<sail::Vec3> pin_rest;
@@ -151,6 +181,10 @@ private:
         bool backed = false;
         double flutter = 0.0;
         double flutter_phase = 0.0;
+        double aoa = 0.0;
+        double aws = 0.0;
+        // Whether the wind meets the sail's starboard face, backing included.
+        bool wind_on_starboard = true;
         double luff_osc = 0.0;
         double leech_osc = 0.0;
     };
@@ -173,6 +207,9 @@ private:
     static void run_steps_task(void* cloth);
     static void advance_cloths(const std::vector<SailCloth*>& cloths, double delta);
     void write_mesh();
+    void setup_telltale_buffers(const SailShape& shape);
+    void step_telltales();
+    void write_telltales();
     void place_node(const SailBoat& boat);
     void fail(const char* what, const char* detail);
 
@@ -211,6 +248,15 @@ private:
     godot::PackedVector3Array normals_;
     godot::PackedVector2Array uvs_;
     godot::PackedInt32Array indices_;
+
+    sailvis::TelltaleBands bands_;
+    godot::MeshInstance3D* telltale_node_ = nullptr;
+    godot::Ref<godot::ArrayMesh> telltale_mesh_;
+    godot::PackedVector3Array telltale_vertices_;
+    godot::PackedVector3Array telltale_normals_;
+    godot::PackedColorArray telltale_colors_;
+    godot::PackedInt32Array telltale_indices_;
+    double ribbon_clock_ = 0.0;
 
     CostWindow own_cost_;
     CostWindow group_cost_;

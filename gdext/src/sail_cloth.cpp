@@ -4,6 +4,9 @@
 #include <chrono>
 #include <cmath>
 #include <exception>
+#include <limits>
+#include <numbers>
+#include <span>
 #include <stdexcept>
 #include <string>
 
@@ -11,8 +14,10 @@
 
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/classes/worker_thread_pool.hpp>
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/core/memory.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -89,6 +94,35 @@ double wall_us() {
 }
 
 // The SailCloth nodes in the tree, in the order they entered it; touched on the main thread only.
+constexpr float kTelltaleWidth = 0.025f;
+// Lifts the ribbon root clear of the cloth so the two do not z-fight.
+constexpr float kTelltaleStandoff = 0.012f;
+constexpr double kTelltaleHzPerAws = 0.5;
+constexpr double kTelltaleHzMin = 2.0;
+constexpr double kTelltaleHzMax = 12.0;
+constexpr float kJibTelltaleHeights[] = {0.25f, 0.5f, 0.75f};
+constexpr float kMainTelltaleHeights[] = {0.2f, 0.4f, 0.6f, 0.8f};
+constexpr float kJibTelltaleU = 0.1f;
+constexpr float kMainTelltaleU = 0.96f;
+constexpr float kChordProbe = 0.08f;
+constexpr float kTelltaleLength = 0.14f;
+
+std::uint32_t nearest_particle(const std::vector<sailvis::SailUV>& uv, float u, float v) {
+    u = std::clamp(u, 0.0f, 1.0f);
+    std::uint32_t best = 0;
+    float best_d = std::numeric_limits<float>::max();
+    for (std::size_t i = 0; i < uv.size(); ++i) {
+        const float du = uv[i].u - u;
+        const float dv = uv[i].v - v;
+        const float d = du * du + dv * dv;
+        if (d < best_d) {
+            best_d = d;
+            best = static_cast<std::uint32_t>(i);
+        }
+    }
+    return best;
+}
+
 std::vector<SailCloth*>& live_cloths() {
     static std::vector<SailCloth*> cloths;
     return cloths;
@@ -164,6 +198,24 @@ std::unique_ptr<SailCloth::SailShape> SailCloth::make_shape(const sail::SailSpec
     if (!(weighted > 0.0)) throw std::runtime_error("sail mesh has no area");
     const float norm = static_cast<float>(total / weighted);
     for (float& w : shape->chord_weight) w *= norm;
+
+    const bool is_main = kind_ == sailvis::SailKind::main;
+    const std::span<const float> heights =
+        is_main ? std::span<const float>(kMainTelltaleHeights) : std::span<const float>(kJibTelltaleHeights);
+    const float u = is_main ? kMainTelltaleU : kJibTelltaleU;
+    for (const float v : heights) {
+        for (const float side : {1.0f, -1.0f}) {
+            Telltale t;
+            t.root = nearest_particle(uv, u, v);
+            t.behind = nearest_particle(uv, u - kChordProbe, v);
+            t.ahead = nearest_particle(uv, u + kChordProbe, v);
+            t.v = v;
+            t.side = side;
+            t.length = kTelltaleLength;
+            t.role = is_main ? sailvis::TelltaleRole::main_leech : sailvis::TelltaleRole::jib_luff;
+            shape->telltales.push_back(t);
+        }
+    }
     return shape;
 }
 
@@ -183,6 +235,10 @@ void SailCloth::build(const SailBoat& boat) {
     kind_ = spec.coefficients->params().role == sail::SailRole::main ? sailvis::SailKind::main
                                                                      : sailvis::SailKind::headsail;
     tack_ = spec.tack;
+    {
+        const sail::SailCoefficientParams& cp = spec.coefficients->params();
+        bands_ = {cp.luff_aoa, cp.aoa_design, cp.stall_width};
+    }
     full_ = make_shape(spec, 1.0);
 
     const sail::SheetParams& sheets = sim.sheets().params();
@@ -233,6 +289,7 @@ void SailCloth::start_cloth(SailShape& shape, const SailBoat& boat, double swing
     }
     vertices_.resize(static_cast<int64_t>(n));
     normals_.resize(static_cast<int64_t>(n));
+    setup_telltale_buffers(shape);
     active_ = &shape;
 }
 
@@ -283,6 +340,9 @@ void SailCloth::read_loads(const SailBoat& boat) {
         loads_[k].backed = s.backed;
         loads_[k].flutter = s.flutter;
         loads_[k].flutter_phase = s.flutter_phase;
+        loads_[k].aoa = std::isfinite(s.aoa) ? s.aoa : 0.0;
+        loads_[k].aws = std::isfinite(s.wind.aws_sail) ? s.wind.aws_sail : 0.0;
+        loads_[k].wind_on_starboard = (s.wind.awa_sail >= 0.0) != s.backed;
 
         // The sim's flutter phase is the only clock, so the oscillation replays with the sim.
         double bubble = 0.0;
@@ -363,6 +423,115 @@ void SailCloth::write_mesh() {
     array_mesh_->add_surface_from_arrays(godot::Mesh::PRIMITIVE_TRIANGLES, arrays);
 }
 
+void SailCloth::setup_telltale_buffers(const SailShape& shape) {
+    constexpr int points = sailvis::kRibbonSegments + 1;
+    const int count = static_cast<int>(shape.telltales.size());
+    telltale_vertices_.resize(static_cast<int64_t>(count) * 2 * points);
+    telltale_normals_.resize(static_cast<int64_t>(count) * 2 * points);
+    telltale_colors_.resize(static_cast<int64_t>(count) * 2 * points);
+    telltale_indices_.resize(static_cast<int64_t>(count) * sailvis::kRibbonSegments * 6);
+    int32_t* idx = telltale_indices_.ptrw();
+    godot::Color* col = telltale_colors_.ptrw();
+    int64_t w = 0;
+    for (int t = 0; t < count; ++t) {
+        const int base = t * 2 * points;
+        const godot::Color c = shape.telltales[static_cast<std::size_t>(t)].side > 0.0f
+                                   ? godot::Color(0.95f, 0.1f, 0.1f)
+                                   : godot::Color(0.1f, 0.85f, 0.2f);
+        for (int i = 0; i < 2 * points; ++i) col[base + i] = c;
+        for (int i = 0; i < sailvis::kRibbonSegments; ++i) {
+            const int a = base + 2 * i;
+            idx[w++] = a;
+            idx[w++] = a + 1;
+            idx[w++] = a + 2;
+            idx[w++] = a + 1;
+            idx[w++] = a + 3;
+            idx[w++] = a + 2;
+        }
+    }
+}
+
+void SailCloth::step_telltales() {
+    SailShape& shape = *active_;
+    const auto x = shape.cloth->positions();
+    const godot::Vector3* nrm = normals_.ptr();
+    const sailvis::Vec3f up{0.0f, 0.0f, 1.0f};
+
+    std::array<double, sail::kSailStrips> aoa{};
+    double aws = 0.0;
+    for (std::size_t k = 0; k < loads_.size(); ++k) {
+        aoa[k] = loads_[k].aoa;
+        aws += loads_[k].aws / static_cast<double>(loads_.size());
+    }
+    const double hz = std::clamp(kTelltaleHzPerAws * aws, kTelltaleHzMin, kTelltaleHzMax);
+    const float dt = pending_dt_;
+    const double clock_rate = 2.0 * std::numbers::pi * hz;
+
+    constexpr float strips = static_cast<float>(sail::kSailStrips);
+    std::size_t n = 0;
+    for (Telltale& t : shape.telltales) {
+        const std::size_t k = std::min(static_cast<std::size_t>(t.v * strips), sail::kSailStrips - 1);
+        const bool starboard = t.side < 0.0f;
+        const bool windward = starboard == loads_[k].wind_on_starboard;
+        t.state = sailvis::telltale_state(t.role, windward, sailvis::strip_value_at(aoa, t.v), bands_);
+
+        const godot::Vector3& gn = nrm[t.root];
+        const sailvis::Vec3f surface{gn.x, gn.y, gn.z};
+        sailvis::RibbonFrame f = sailvis::make_ribbon_frame(
+            x[t.root], x[t.ahead] - x[t.behind], up, surface, t.side);
+        f.root += f.normal * kTelltaleStandoff;
+        if (!t.primed) {
+            sailvis::reset_ribbon(t.ribbon, f, t.length);
+            t.primed = true;
+        }
+        double clock = ribbon_clock_;
+        const double offset = 1.9 * static_cast<double>(n++);
+        for (int s = 0; s < pending_steps_; ++s) {
+            clock += clock_rate * static_cast<double>(dt);
+            sailvis::step_ribbon(t.ribbon, f, t.state, t.length, static_cast<float>(std::fmod(clock + offset, 2.0 * std::numbers::pi)), dt);
+        }
+    }
+    ribbon_clock_ = std::fmod(ribbon_clock_ + clock_rate * static_cast<double>(dt) * pending_steps_,
+                              2.0 * std::numbers::pi);
+}
+
+void SailCloth::write_telltales() {
+    if (telltale_node_ == nullptr) return;
+    constexpr int points = sailvis::kRibbonSegments + 1;
+    godot::Vector3* v = telltale_vertices_.ptrw();
+    godot::Vector3* nr = telltale_normals_.ptrw();
+    int base = 0;
+    for (const Telltale& t : active_->telltales) {
+        for (int i = 0; i < points; ++i) {
+            const auto idx = static_cast<std::size_t>(i);
+            const sailvis::Vec3f a = t.ribbon.x[i > 0 ? idx - 1 : idx];
+            const sailvis::Vec3f b = t.ribbon.x[i < points - 1 ? idx + 1 : idx];
+            const sailvis::Vec3f dir = b - a;
+            sailvis::Vec3f wide = sailvis::cross(dir, {0.0f, t.side, 0.0f});
+            const float len = sailvis::length(wide);
+            wide = len > 1e-6f ? wide * (0.5f * kTelltaleWidth / len)
+                               : sailvis::Vec3f{0.0f, 0.0f, 0.5f * kTelltaleWidth};
+            const sailvis::Vec3f p = t.ribbon.x[idx];
+            v[base + 2 * i] = to_godot(p - wide);
+            v[base + 2 * i + 1] = to_godot(p + wide);
+            const sailvis::Vec3f nn = sailvis::cross(dir, wide);
+            const float nl = sailvis::length(nn);
+            const godot::Vector3 normal = nl > 1e-9f ? to_godot(nn * (1.0f / nl)) : godot::Vector3(0, t.side, 0);
+            nr[base + 2 * i] = normal;
+            nr[base + 2 * i + 1] = normal;
+        }
+        base += 2 * points;
+    }
+    godot::Array arrays;
+    arrays.resize(godot::Mesh::ARRAY_MAX);
+    arrays[godot::Mesh::ARRAY_VERTEX] = telltale_vertices_;
+    arrays[godot::Mesh::ARRAY_NORMAL] = telltale_normals_;
+    arrays[godot::Mesh::ARRAY_COLOR] = telltale_colors_;
+    arrays[godot::Mesh::ARRAY_INDEX] = telltale_indices_;
+    telltale_mesh_->clear_surfaces();
+    telltale_mesh_->add_surface_from_arrays(godot::Mesh::PRIMITIVE_TRIANGLES, arrays);
+}
+
 void SailCloth::place_node(const SailBoat& boat) {
     if (!is_inside_tree() || !boat.is_inside_tree()) return;
     const sail::Vec3 cg = boat.sim()->mass_model().cg();
@@ -382,6 +551,19 @@ void SailCloth::CostWindow::record(double us) {
 
 void SailCloth::_ready() {
     if (godot::Engine::get_singleton()->is_editor_hint()) return;
+    if (telltale_node_ == nullptr) {
+        telltale_mesh_.instantiate();
+        godot::Ref<godot::StandardMaterial3D> material;
+        material.instantiate();
+        material->set_shading_mode(godot::BaseMaterial3D::SHADING_MODE_UNSHADED);
+        material->set_flag(godot::BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, true);
+        material->set_cull_mode(godot::BaseMaterial3D::CULL_DISABLED);
+        telltale_node_ = memnew(godot::MeshInstance3D);
+        telltale_node_->set_name("Telltales");
+        telltale_node_->set_mesh(telltale_mesh_);
+        telltale_node_->set_material_override(material);
+        add_child(telltale_node_);
+    }
     SailBoat* boat = find_boat();
     if (!boat || !boat->sim()) return;
     if (failed_ && failed_generation_ == boat->sim_generation()) return;
@@ -496,7 +678,11 @@ void SailCloth::finish() {
     }
     const double start = thread_cpu_us();
     try {
-        if (pending_steps_ > 0) write_mesh();
+        if (pending_steps_ > 0) {
+            write_mesh();
+            step_telltales();
+            write_telltales();
+        }
         place_node(*boat);
     } catch (const std::exception& e) {
         fail("update", e.what());
@@ -627,6 +813,13 @@ godot::Array SailCloth::get_strip_loads() const {
     return out;
 }
 
+godot::PackedInt32Array SailCloth::get_telltale_states() const {
+    godot::PackedInt32Array out;
+    if (active_ == nullptr) return out;
+    for (const Telltale& t : active_->telltales) out.push_back(static_cast<int32_t>(t.state));
+    return out;
+}
+
 godot::Vector3 SailCloth::get_clew_global() const {
     if (!active_ || !active_->cloth || !is_inside_tree()) return godot::Vector3();
     return to_global(to_godot(active_->cloth->positions()[active_->mesh.clew]));
@@ -666,6 +859,7 @@ void SailCloth::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_group_cost_us"), &SailCloth::get_group_cost_us);
     ClassDB::bind_method(D_METHOD("get_last_group_cost_us"), &SailCloth::get_last_group_cost_us);
     ClassDB::bind_method(D_METHOD("get_strip_loads"), &SailCloth::get_strip_loads);
+    ClassDB::bind_method(D_METHOD("get_telltale_states"), &SailCloth::get_telltale_states);
     ClassDB::bind_method(D_METHOD("get_clew_global"), &SailCloth::get_clew_global);
     ClassDB::bind_static_method("SailCloth", D_METHOD("is_release_build"),
                                 &SailCloth::is_release_build);

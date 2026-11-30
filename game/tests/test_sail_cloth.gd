@@ -32,6 +32,13 @@ func _shape_error(boat: SailBoat, cloth: SailCloth) -> String:
 			return "%s cloth bounds not finite: %s" % [cloth.sail, box]
 	if box.size.length() > MAX_EXTENT_M:
 		return "%s cloth spread to %s" % [cloth.sail, box]
+	var states: PackedInt32Array = cloth.get_telltale_states()
+	var want_count := 8 if cloth.sail == "main" else 6
+	if states.size() != want_count:
+		return "%s has %d telltales, want %d" % [cloth.sail, states.size(), want_count]
+	for state in states:
+		if state < 0 or state > 3:
+			return "%s telltale state %d out of range" % [cloth.sail, state]
 	var pose: Dictionary = boat.get_sail_pose(cloth.sail)
 	var want: Vector3 = boat.to_global(pose["clew_local"])
 	var got := cloth.get_clew_global()
