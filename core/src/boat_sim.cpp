@@ -112,6 +112,7 @@ BoatSim::BoatSim(const std::filesystem::path& boat_dir, std::shared_ptr<const Fo
       crew_(load_crew_params(boat_dir, model_)),
       pushed_crew_(model_.crew_position()) {
     body_.pitch_munk_correction = hull_.params().pitch_munk_correction_fraction;
+    damping_.set_immersion(hydrostatics_, body_.mass / params_.density);
 }
 
 std::unique_ptr<BoatSim> BoatSim::load(const std::filesystem::path& boat_dir,

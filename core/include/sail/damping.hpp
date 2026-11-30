@@ -10,6 +10,8 @@
 
 namespace sail {
 
+class HydrostaticsModule;
+
 enum class DampingDof { heave = 0, roll = 1, pitch = 2 };
 
 // Force law -(linear * v + quadratic * |v| * v) for one DOF.
@@ -87,6 +89,10 @@ DampingCoefficients load_damping(const MassModel& model);
 // leeway, steady forward motion has a body-z velocity, and in a heeled turn body q picks up
 // r sin(phi). Each force or moment acts along the rate it damps, so the module only ever
 // removes energy.
+//
+// With an immersion source set, all three are scaled by how much of the hull is in the water, so
+// a hull thrown clear of a crest falls and spins freely instead of being braked by water that is
+// not there.
 class DampingModule final : public ForceModule {
 public:
     explicit DampingModule(const DampingCoefficients& coefficients);
@@ -99,12 +105,28 @@ public:
     void set_multipliers(double multiplier);
     double multiplier(DampingDof dof) const;
 
+    // Scales the damping by the hydrostatics module's latest submerged volume over
+    // `reference_volume` (m^3, the design displacement), saturating at kFullImmersion of it so
+    // that heave, pitch and roll about the rest trim, and any normal immersion, stay at exactly 1.
+    // The module must be registered after `hydrostatics` and `hydrostatics` must outlive it.
+    void set_immersion(const HydrostaticsModule& hydrostatics, double reference_volume);
+    void clear_immersion() { hydrostatics_ = nullptr; }
+
+    // Fraction of the reference volume at which the damping reaches its full value.
+    static constexpr double kFullImmersion = 0.5;
+
+    // The factor the latest accumulate() call applied, in [0, 1].
+    double immersion_fraction() const { return immersion_fraction_; }
+
     // Unscaled coefficients.
     const DampingCoefficients& coefficients() const { return coefficients_; }
 
 private:
     DampingCoefficients coefficients_;
     std::array<double, 3> multipliers_ = {1.0, 1.0, 1.0};
+    const HydrostaticsModule* hydrostatics_ = nullptr;
+    double reference_volume_ = 0.0;
+    double immersion_fraction_ = 1.0;
 };
 
 }  // namespace sail

@@ -11,6 +11,8 @@
 
 #include "sail/boat_sim.hpp"
 #include "sail/foil.hpp"
+#include "sail/gravity.hpp"
+#include "sail/harness/autopilot.hpp"
 #include "sail/ocean/heightfield.hpp"
 #include "sail/ocean/spectrum.hpp"
 #include "sail/wave_loads.hpp"
@@ -131,8 +133,38 @@ TEST_CASE("wave_loads: rising water drags the hull up and sinking water pulls it
     CHECK(std::abs(up_world.y()) < 0.05 * up_world.z());
 }
 
-// The lumped heave damping acts out of the water too and holds a free fall to about 1 m/s, so
-// the hull is started just clear of the water already moving down at a slamming speed.
+TEST_CASE("wave_loads: a hull dropped from above the water falls freely until it touches") {
+    auto boat = make_boat();
+    boat->set_aero(false);
+    State dropped = boat->equilibrium().pose;
+    dropped.position.z() += 3.0;
+    sail::Simulation& sim = boat->start(dropped);
+    const double drop_time = 0.3;
+    const int steps = static_cast<int>(std::lround(drop_time * 200.0));
+    for (int i = 0; i < steps; ++i) boat->step();
+    const double fall_speed = -sim.state().world_linear_velocity().z();
+    // The integrator's heave added mass is constant, so the fall is g M / (M + A) with nothing
+    // else braking it.
+    const sail::BodyProperties& body = boat->body();
+    const double expected_speed =
+        sail::kGravity * body.mass / body.generalised_mass()(2, 2) * sim.time();
+    MESSAGE("after " << sim.time() << " s of fall: " << fall_speed << " m/s, expected "
+                     << expected_speed << " m/s, immersion factor "
+                     << boat->damping().immersion_fraction());
+    CHECK(boat->hydrostatics().last_result().volume == 0.0);
+    CHECK(boat->damping().immersion_fraction() == 0.0);
+    CHECK(fall_speed == doctest::Approx(expected_speed).epsilon(0.03));
+}
+
+TEST_CASE("wave_loads: damping is at full strength at rest and in calm water") {
+    auto boat = make_boat();
+    boat->set_aero(false);
+    sail::Simulation& sim = boat->start(boat->equilibrium().pose);
+    for (int i = 0; i < 200; ++i) boat->step();
+    CHECK(boat->damping().immersion_fraction() == 1.0);
+    CHECK(sim.state().position.allFinite());
+}
+
 TEST_CASE("wave_loads: a hull re-entering flat water fast slams, capped, and settles") {
     auto boat = make_boat();
     boat->set_aero(false);
@@ -178,7 +210,6 @@ TEST_CASE("wave_loads_slow: ten minutes reaching at Hs 3 m stay finite and bound
     const auto ocean = std::make_shared<OceanHeightfield>(amplitudes);
 
     auto boat = make_boat();
-    boat->set_wind(std::make_shared<const sail::UniformWind>(10.0 * kKnot, 90.0 + 90.0));
     sail::Controls c;
     c.mainsheet = 0.7620;
     c.traveler = 0.0183;
@@ -189,8 +220,14 @@ TEST_CASE("wave_loads_slow: ten minutes reaching at Hs 3 m stay finite and bound
     boat->set_ocean(ocean);
     State initial = boat->equilibrium().pose;
     initial.linear_velocity = Vec3(3.0, 0.0, 0.0);
+    boat->appendages().rudder().reset(0.0);
     sail::Simulation& sim = boat->start(initial);
     const sail::BodyProperties& body = boat->body();
+    const auto wind = std::make_shared<const sail::UniformWind>(10.0 * kKnot, 90.0 + 90.0);
+    boat->set_wind(wind);
+    sail::harness::Autopilot pilot;
+    pilot.set_target(90.0 * kDeg);
+    const double design_volume = body.mass / boat->hydrostatics().params().density;
 
     bool finite = true;
     double max_speed = 0.0;
@@ -198,12 +235,21 @@ TEST_CASE("wave_loads_slow: ten minutes reaching at Hs 3 m stay finite and bound
     double max_energy = 0.0;
     double max_heel = 0.0;
     double max_pitch = 0.0;
-    double max_offset = 0.0;
+    double min_immersion = 1e9;
+    double max_immersion = 0.0;
+    int dry_steps = 0;
     double max_drag = 0.0;
     double max_slam = 0.0;
     double sum_speed = 0.0;
     constexpr int kSteps = 10 * 60 * 200;
     for (int i = 0; i < kSteps; ++i) {
+        {
+            const State& m = sim.state();
+            c.tiller = pilot.update(sail::Simulation::kFixedDt,
+                                    sail::harness::course_true_wind_angle(m, *wind, sim.time()),
+                                    (m.rotation() * m.angular_velocity).z());
+            boat->appendages().set_controls(c);
+        }
         boat->step();
         const State& s = sim.state();
         if (!(s.position.allFinite() && s.linear_velocity.allFinite() &&
@@ -215,13 +261,15 @@ TEST_CASE("wave_loads_slow: ten minutes reaching at Hs 3 m stay finite and bound
         const double energy =
             0.5 * body.mass * s.linear_velocity.squaredNorm() +
             0.5 * s.angular_velocity.dot(body.inertia * s.angular_velocity);
-        const double surface = ocean->height(s.position.x(), s.position.y(), sim.time());
+        const double immersion = boat->hydrostatics().last_result().volume / design_volume;
         max_speed = std::max(max_speed, s.linear_velocity.norm());
         max_rate = std::max(max_rate, s.angular_velocity.norm());
         max_energy = std::max(max_energy, energy);
         max_heel = std::max(max_heel, std::abs(sail::heel_angle(rot)));
         max_pitch = std::max(max_pitch, std::abs(pitch_angle(rot)));
-        max_offset = std::max(max_offset, std::abs(s.position.z() - surface));
+        min_immersion = std::min(min_immersion, immersion);
+        max_immersion = std::max(max_immersion, immersion);
+        if (immersion < 0.1) ++dry_steps;
         const sail::WaveLoadResult& r = boat->wave_loads().last_result();
         max_drag = std::max(max_drag, r.pressure_drag.force.norm());
         max_slam = std::max(max_slam, r.slam.force.norm());
@@ -231,18 +279,18 @@ TEST_CASE("wave_loads_slow: ten minutes reaching at Hs 3 m stay finite and bound
                                  << " m/s, max rate " << max_rate << " rad/s, max energy "
                                  << max_energy << " J, max heel " << max_heel / kDeg
                                  << " deg, max pitch " << max_pitch / kDeg
-                                 << " deg, max |z - surface| " << max_offset
-                                 << " m, max pressure drag " << max_drag << " N, max slam "
+                                 << " deg, immersion " << min_immersion << " to "
+                                 << max_immersion << ", steps below 0.1 "
+                                 << 100.0 * dry_steps / kSteps << " %, max pressure drag " << max_drag << " N, max slam "
                                  << max_slam << " N");
     REQUIRE(finite);
     CHECK(max_speed < 8.0);
     CHECK(max_rate < 2.0);
     CHECK(max_energy < 0.5 * body.mass * 8.0 * 8.0);
-    CHECK(max_heel < 60.0 * kDeg);
-    // A 6.7 m waterline in a steep 3 m sea pitches to nearly 40 degrees on the worst crests, and
-    // the surface under the CG is not the mean surface the hull rides on.
-    CHECK(max_pitch < 50.0 * kDeg);
-    CHECK(max_offset < 3.0);
+    CHECK(max_heel < 55.0 * kDeg);
+    CHECK(max_pitch < 35.0 * kDeg);
+    CHECK(max_immersion < 3.0);
+    CHECK(dry_steps < 0.05 * kSteps);
     CHECK(max_slam <= boat->wave_loads().params().slam_max_force * (1.0 + 1e-12));
     CHECK(max_drag > 0.0);
 }
