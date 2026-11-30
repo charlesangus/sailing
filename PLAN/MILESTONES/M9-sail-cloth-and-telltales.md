@@ -40,7 +40,7 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
   - approach: `SailCloth` node per sail reads the sim's per-strip AoA, Cl and luff/flutter state each frame, maps them to a chordwise pressure distribution per triangle, steps `sailvis`, and writes an ArrayMesh. Pin positions follow mast, boom and sheet points from sim state. Replaces M6's placeholder sails. Budget < 2 ms total for both sails.
   - verify: `test_sail_cloth.gd` headless: cloth updates for 300 frames without errors and reports per-frame cost (budget asserted only in release builds; the budget itself is met by M9.P1.T5); UAT that sail shape follows trim.
   - size: M
-- [ ] M9.P1.T5 — Threaded cloth step and 240 Hz main
+- [x] M9.P1.T5 — Threaded cloth step and 240 Hz main
   - files: gdext/src/sail_cloth.hpp, gdext/src/sail_cloth.cpp, game/scenes/boat.tscn, game/tests/test_sail_cloth.gd
   - approach: Step the two sails' cloths in parallel (Godot WorkerThreadPool, one task per sail, joined before the meshes are written on the main thread), and give each SailCloth a configurable substep rate: main at 240 Hz (no mast collider), jib stays at 480 Hz (mast capsule must not tunnel). Raise `target_particles` toward ~2k per sail as far as the 2 ms combined budget allows in a release build. The cloth stays deterministic per sail.
   - verify: `test_sail_cloth.gd` headless passes; a release-build run of it reports combined cost < 2 ms; the 20 kn flog and the mast-collider checks still hold.
@@ -80,3 +80,4 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
 
 - 2026-11-27 — Rigging drawn: standing rigging plus mainsheet, traveler and jib sheets; user chose the key lines over standing-only or everything.
 - 2026-11-30 — Cloth budget: one-thread XPBD after colouring/branchless bends costs ~2.0 ms per sail at 1k particles and ~5.1 ms at 2.5k on the N100 dev box, so 2 ms for both sails at 2–3k can't be met as built. User chose to step the sails in parallel and run the main at 240 Hz (jib stays 480 Hz for the mast collider), added as M9.P1.T5. The budget is asserted only in release builds; Debug cost is printed, not checked.
+- 2026-11-30 — Cloth sizing after threading: the N100's clock drops from ~2.9 GHz (1 core busy) to ~1.7 GHz (4 busy), and the bend solve is divide/sqrt-bound (-O1 ≈ -O3), so per-sail cost could only come down by particle count. Main 961 particles at 240 Hz, jib 541 at 480 Hz: release 1.2–1.4 ms wall for both at host load 3–3.6. Coarser than the planned 2–3k per sail; the user judges the look at UAT. The budget can't hold when the host is oversubscribed.
