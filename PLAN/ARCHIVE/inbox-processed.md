@@ -9,3 +9,7 @@
 ### 2026-11-28T01:00:00Z — change-request
 - refs: none
 - New work for M4 - Hull Resistance and Foils' follow-up (or a later milestone): compute the ORC VPP 2023 documented hull lengths and coefficients in tools/hull — LSM1/LSM4/LSM6 (depth-attenuated sectional-area second moments, eqs. 4.11/4.12, l=2, t=0.25, a=10) and the dynamic L of Table 6.1, effective B/T (eqs. 4.13–4.15), and heeled wetted area/BTR/LVR tables — and write them as the optional `orc` fields in data/boats/j80/hull_hydro.json that the `orc` hull resistance model already reads when present. The Appendix B neural-network residuary half stays out unless its output scaling (`CALC_CFxP_FN_Fz_LPP22t105c`) can be resolved. Re-run the hull resistance tests and the Python-VPP comparison afterwards.
+
+### 2026-11-28T19:00:00Z — change-request
+- refs: none
+- Follow-up from M6 - Flat-Water Sandbox UAT: stalled-sail force model. Over-sheeting now loses speed (narrower stall widths, 2026-11-28) but heel and weather helm fall instead of rising, because the flat-plate blend in core/src/sails.cpp shrinks the total force rather than rotating it sideways. A post-stall model that keeps the normal force would fix it; then re-run the polar.

@@ -2,10 +2,6 @@
 
 ### 2026-11-28T19:00:00Z — change-request
 - refs: none
-- Follow-up from M6 - Flat-Water Sandbox UAT: stalled-sail force model. Over-sheeting now loses speed (narrower stall widths, 2026-11-28) but heel and weather helm fall instead of rising, because the flat-plate blend in core/src/sails.cpp shrinks the total force rather than rotating it sideways. A post-stall model that keeps the normal force would fix it; then re-run the polar.
-
-### 2026-11-28T19:00:00Z — change-request
-- refs: none
 - Follow-up from M6 - Flat-Water Sandbox UAT: heave added mass `heave_scale` 1.0 (data/boats/j80/mass.json) gives a 1.70 s heave period against ~1.25 s expected; lower to ~0.4–0.5 (3D end correction) before or with M8 - FFT Ocean and Waves.
 
 ### 2026-11-28T20:00:00Z — change-request
