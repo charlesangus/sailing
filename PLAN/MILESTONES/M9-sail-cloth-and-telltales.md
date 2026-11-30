@@ -63,7 +63,7 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
   - approach: Shrouds, forestay and backstay as thin meshes between rig points from `rig.json`; mast bends (simple bend curve) and forestay sag decreases with backstay tension from sim state.
   - verify: `test_rigging.gd` headless: mast bend parameter changes with backstay control; UAT for looks.
   - size: M
-- [ ] M9.P2.T3 — Sheets and traveler as lines
+- [x] M9.P2.T3 — Sheets and traveler as lines
   - files: game/scripts/running_rigging.gd, game/scenes/boat.tscn
   - approach: Mainsheet, traveler car position and both jib sheets as tube-rendered catenary splines between their fixed points; sag from slack (sheet length minus straight-line distance) and straight when loaded (sim sheet load > threshold); the lazy jib sheet hangs slack.
   - verify: `test_running_rigging.gd` headless: easing the sheet increases the spline sag; UAT for looks.
