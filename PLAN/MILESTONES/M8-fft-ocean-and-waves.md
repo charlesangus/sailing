@@ -77,10 +77,16 @@ plausible head-sea speed loss and surfing downwind.
   - approach: hydrostatics.cpp (~102, ~150–155) applies ρg(η−z) at every depth over the hull plus appendage mesh, so the keel and bulb see undecayed wave pressure (~1.4× too much first-order Froude–Krylov at the bulb). Split pressure into ρg(−z) + ρg·η_dyn with η_dyn the dynamic-pressure head decayed as e^{k z₀} per component (add a pressure lane to the heightfield beside its depth-decayed orbital velocity) and Wheeler stretching above z = 0. Keep Hs 0 bit-identical. Add a validation test: regular head waves, fixed speed, surge restrained; compare R_aw/(ρgζa²B²/L) against Gerritsma–Beukelman / DSYHS-range values at λ/L 1–4.
   - verify: doctest: Hs 0 bitwise unchanged; single long swell heave test still passes; regular-wave added-resistance coefficient inside the documented range at λ/L 1–4; ctest dev + slow pass.
   - size: L
-- [ ] M8.P2.T3 — Head-sea and surfing validation
+- [x] M8.P2.T3 — Head-sea and surfing validation
   - files: cli/cmd_polar.cpp, cli/common.cpp, docs/calibration/waves.md
   - approach: Add `--hs --tp --wave-dir` to `sailsim polar` (usage string and option parser), building the spectrum in cli/common.cpp and wiring it through BoatSim. Waves make the steady-state auto-trim unsteady, so in waves report time-averaged BSP over a settled window instead of the "settled" test. Measure speed loss close-hauled at TWS 16 in Hs 1 m head seas vs flat water, and peak/mean BSP running in Hs 2.5 m following seas; compare to published added-resistance ranges for small yachts and document. Tune pitch damping only if motion is visibly springy or speed loss is outside the range.
   - verify: `docs/calibration/waves.md` records the measurements (heading pilot, VMG course search, in-sea re-trim): head-sea best-VMG speed loss inside the documented range; downwind runs show surfing bursts above hull speed.
+  - size: M
+
+- [ ] M8.P2.T9 — Airborne-aware damping and a meaningful stability test
+  - files: core/src/damping.cpp (or wherever DampingModule lives), core/include/sail/damping.hpp, core/tests/test_wave_loads.cpp, core/tests (damping tests)
+  - approach: Scale DampingModule's heave and pitch (and roll) damping by the immersed fraction from hydrostatics (submerged volume over design displacement, clamped 0..1) so an airborne hull is not braked; still-water calm decay must be unchanged (immersion 1 at rest). Rework `slow.wave_loads_slow: ten minutes reaching at Hs 3 m…` to steer with the autopilot at a known wave direction and bound pitch < 35°, heel < 45° and an immersion ratio 0.1–3 (under 5% of steps below 0.1) in place of |z − surface| < 3 m; print the observed maxima.
+  - verify: doctest: calm-water heave/pitch decay tests unchanged; a hull dropped from above the water falls freely until it touches; the reworked slow test passes and prints its maxima; ctest dev + slow pass.
   - size: M
 
 ## Phase 8.3: Rendering
@@ -129,3 +135,4 @@ plausible head-sea speed loss and surfing downwind.
 - 2026-11-29 — Pitch Munk correction fraction 0.5 (low confidence): flat-water polar moves ≤ 0.002 kn; running TWS 16 Hs 2.5 m pitch max 89° → 15° (rms 4.1°, BSP peak 12.7 kn), reaching TWS 20 Hs 3 m pitch max 25° (rms 4.8°). Roll Munk term left uncorrected.
 - 2026-11-29 — Crewed wave method, TWS 16 beat, Hs 1 m, Tp 4.25 head seas, seeds 1/2/3: BSP loss −14.1/−13.9/−17.7% and VMG loss −28.1/−22.4/−21.5% vs flat (frozen-trim track-TWA method −56 to −62%); crewed course TWA 42–49°. Deterministic per seed. The reported window uses the same sea the search and re-trim were tuned on.
 - 2026-11-29 — Wave pressure head is −z + Σ_c η_c·exp(k_c·min(z − η, 0)) (deep-water Wheeler stretching, per-cascade dominant k). Regular head waves at 5 kn give σ_aw = 1.78/4.94/1.90/0.78/0.56 at λ/L 1/1.5/2/3/4; the comparison band is from memory of Gerritsma–Beukelman/DSYHS, so it is wide and low confidence.
+- 2026-11-29 — Wave calibration documented (ea1f744): crewed head-sea BSP loss −11.4/−7.9/−8.3% (VMG −14 to −21%), following-sea peaks 11.9–17.7 kn without pitchpole, reach Hs 3 m pitch peaks 18–32° (2–3× linear) — attributed to heave/pitch damping acting while airborne, so M8.P2.T9 added.

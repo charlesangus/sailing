@@ -36,6 +36,10 @@
 - refs: none
 - Follow-up from M8 - FFT Ocean and Waves (M8.P1.T2): ocean physics costs ~8% of one core in real time (budget asserted at 10%), dominated by 3187 per-vertex `WaterSurface::height` calls per 200 Hz step, 75% of them on the 2385-vertex appendage mesh (data/boats/j80/appendages.obj) that is almost always fully submerged. To get under ~5%: add a batched height query used by compute_hydrostatics so lookups overlap, and/or skip or decimate appendage vertices well below the surface (e.g. a per-mesh bounding test against the wave crest height).
 
+### 2026-11-29T21:00:00Z — change-request
+- refs: none
+- Follow-ups from M8 - FFT Ocean and Waves wave calibration (docs/calibration/waves.md): (1) roll Munk correction analogous to the new pitch one (hull_forces.json entry; (A33−A22)·v·w is uncorrected); (2) `sailsim polar` crewed pass should score on a window or seed different from the one its course search and re-trim were tuned on (worth up to ~3 points of head-sea loss); (3) add a speed-through-water column in waves (BSP over ground includes ~2.3 kn wave transport when surfing); (4) per-component rather than per-cascade depth decay of wave pressure and orbital velocity if accuracy at short wavelengths matters.
+
 ## Applied
 
 - 2026-11-28 — M4 heel-frame added mass, M4 7 kn turn limit cycle and the M6 UAT heel-yaw gust round-up folded into M7 - Wind Field and Tacking (M7.P2.T0, M7.P3.T3, M7.P1.T2).
