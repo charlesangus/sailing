@@ -329,8 +329,8 @@ double OceanHeightfield::decay_wavenumber(int cascade) const {
     return cascades_[static_cast<std::size_t>(cascade)].decay_k;
 }
 
-WaveSample OceanHeightfield::evaluate(double x, double y, double t, double z,
-                                      bool with_velocity) const {
+WaveSample OceanHeightfield::evaluate(double x, double y, double t, double z, bool with_velocity,
+                                      bool with_pressure) const {
     if (!any_waves_) return {};
     const double w = blend_weight(t);
     const auto wb = static_cast<float>(w);
@@ -338,11 +338,13 @@ WaveSample OceanHeightfield::evaluate(double x, double y, double t, double z,
     const auto a = static_cast<std::size_t>(start_slot_);
     const std::size_t b = 1 - a;
     if (w == blend_weight_) {
-        return evaluate_with(x, y, z, with_velocity, wa, wb, [](const Cascade& c, std::size_t p) {
+        return evaluate_with(x, y, z, with_velocity, with_pressure, wa, wb,
+                             [](const Cascade& c, std::size_t p) {
             return SurfaceValue(Eigen::Map<const SurfaceValue>(c.blended.data() + p * kSurfaceLanes));
         });
     }
-    return evaluate_with(x, y, z, with_velocity, wa, wb, [a, b, wa, wb](const Cascade& c, std::size_t p) {
+    return evaluate_with(x, y, z, with_velocity, with_pressure, wa, wb,
+                         [a, b, wa, wb](const Cascade& c, std::size_t p) {
         const float* cell = c.surface.data() + p * 2 * kSurfaceLanes;
         return blend<SurfaceValue>(cell + a * kSurfaceLanes, cell + b * kSurfaceLanes, wa, wb);
     });
@@ -350,7 +352,8 @@ WaveSample OceanHeightfield::evaluate(double x, double y, double t, double z,
 
 template <typename Fetch>
 WaveSample OceanHeightfield::evaluate_with(double x, double y, double z, bool with_velocity,
-                                           float wa, float wb, Fetch fetch) const {
+                                           bool with_pressure, float wa, float wb,
+                                           Fetch fetch) const {
     // The grid stores the surface by the undisplaced position x0 of each point, which lands at
     // x0 + D(x0); the fixed point x0 = x - D(x0) finds the point that lands on the query.
     double qx = x;
@@ -375,11 +378,14 @@ WaveSample OceanHeightfield::evaluate_with(double x, double y, double z, bool wi
     const double depth = std::min(z, 0.0);
     const auto a = static_cast<std::size_t>(start_slot_);
     const std::size_t b = 1 - a;
-    for (const Cascade& c : cascades_) {
+    std::array<double, kPhysicsCascades> heights{};
+    for (std::size_t ci = 0; ci < cascades_.size(); ++ci) {
+        const Cascade& c = cascades_[ci];
         if (c.cells.empty()) continue;
         const Footprint f = footprint(qx, qy, c.cells_per_m);
         const SurfaceValue v = interpolate<SurfaceValue>(f, [&](std::size_t p) { return fetch(c, p); });
-        s.height += v[kHeight];
+        heights[ci] = v[kHeight];
+        s.height += heights[ci];
         if (!with_velocity) continue;
         const FlowValue u = interpolate<FlowValue>(f, [&](std::size_t p) {
             const float* cell = c.flow.data() + p * 2 * kFlowLanes;
@@ -390,26 +396,45 @@ WaveSample OceanHeightfield::evaluate_with(double x, double y, double z, bool wi
         s.velocity.y() += decay * u[kVelocityY];
         s.velocity.z() += decay * v[kVerticalVelocity];
     }
+    if (with_pressure) {
+        // Summed in the height's order, so that on the surface, where every decay is one, the
+        // dynamic head equals the height bit for bit.
+        const double stretched = std::min(z - s.height, 0.0);
+        for (std::size_t ci = 0; ci < cascades_.size(); ++ci) {
+            const Cascade& c = cascades_[ci];
+            if (c.cells.empty()) continue;
+            s.dynamic_head += heights[ci] * std::exp(c.decay_k * stretched);
+        }
+    }
     return s;
 }
 
 WaveSample OceanHeightfield::sample(double x, double y, double t, double z) const {
-    return evaluate(x, y, t, z, true);
+    return evaluate(x, y, t, z, true, true);
 }
 
 double OceanHeightfield::height(double x, double y, double t) const {
-    return evaluate(x, y, t, 0.0, false).height;
+    return evaluate(x, y, t, 0.0, false, false).height;
 }
 
 double OceanHeightfield::height_and_velocity(const Vec3& world_point, double t,
                                              Vec3& velocity) const {
-    const WaveSample s = evaluate(world_point.x(), world_point.y(), t, world_point.z(), true);
+    const WaveSample s = evaluate(world_point.x(), world_point.y(), t, world_point.z(), true, false);
     velocity = s.velocity;
     return s.height;
 }
 
+double OceanHeightfield::height_and_pressure(const Vec3& world_point, double t,
+                                             double& pressure_head, Vec3* velocity) const {
+    const WaveSample s =
+        evaluate(world_point.x(), world_point.y(), t, world_point.z(), velocity != nullptr, true);
+    if (velocity) *velocity = s.velocity;
+    pressure_head = s.dynamic_head - world_point.z();
+    return s.height;
+}
+
 Vec3 OceanHeightfield::velocity(const Vec3& world_point, double t) const {
-    return evaluate(world_point.x(), world_point.y(), t, world_point.z(), true).velocity;
+    return evaluate(world_point.x(), world_point.y(), t, world_point.z(), true, false).velocity;
 }
 
 }  // namespace sail::ocean

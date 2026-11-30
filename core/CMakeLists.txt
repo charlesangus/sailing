@@ -102,9 +102,9 @@ if(SAIL_BUILD_TESTS)
     )
     sail_enable_warnings(sailcore_tests)
     sail_optimise_debug(sailcore_tests)
-    doctest_discover_tests(sailcore_tests TEST_SPEC "*;--test-case-exclude=j80_polar*,j80_tack*,j80_gybe*,wave_loads_slow*")
-    # The reduced-polar regression, the tack, the gybe and the ten-minute wave-load run simulate
-    # minutes of sailing, so they carry the `slow` label that `ctest -L slow` selects; the polar
+    doctest_discover_tests(sailcore_tests TEST_SPEC "*;--test-case-exclude=j80_polar*,j80_tack*,j80_gybe*,wave_loads_slow*,wave_hydro_slow*")
+    # The reduced-polar regression, the tack, the gybe, the ten-minute wave-load run and the
+    # added-resistance sweep simulate minutes of sailing, so they carry the `slow` label that `ctest -L slow` selects; the polar
     # regression is Release-only (see the test).
     doctest_discover_tests(sailcore_tests
         TEST_SPEC "j80_polar*"
@@ -120,6 +120,10 @@ if(SAIL_BUILD_TESTS)
         PROPERTIES LABELS slow TIMEOUT 900)
     doctest_discover_tests(sailcore_tests
         TEST_SPEC "wave_loads_slow*"
+        TEST_PREFIX "slow."
+        PROPERTIES LABELS slow TIMEOUT 900)
+    doctest_discover_tests(sailcore_tests
+        TEST_SPEC "wave_hydro_slow*"
         TEST_PREFIX "slow."
         PROPERTIES LABELS slow TIMEOUT 900)
 endif()

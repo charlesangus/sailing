@@ -27,6 +27,9 @@ struct WaveSample {
     double height = 0.0;
     // m/s, world-frame orbital velocity of the water.
     Vec3 velocity = Vec3::Zero();
+    // m, the wave's dynamic pressure over rho g at the query point: each cascade's height times
+    // exp(k min(z - height, 0)). The total pressure head there is dynamic_head - z.
+    double dynamic_head = 0.0;
 };
 
 // The physics view of the ocean: the central kPhysicsBlock^2 sub-blocks of cascades 0 and 1,
@@ -56,16 +59,22 @@ public:
     double bracket_start() const;
     double bracket_end() const;
 
-    // Surface height at world (x, y) and orbital velocity at world (x, y, z), z <= 0 below the
-    // mean level; above it the surface value is returned. Times outside the bracket are clamped
-    // to its ends.
+    // Surface height at world (x, y), and orbital velocity and dynamic pressure head at world
+    // (x, y, z). The velocity decays as exp(k z) below the mean level and takes the surface value
+    // above it. The pressure decays with the depth below the instantaneous surface instead,
+    // Wheeler's stretching in deep water, so that the total head dynamic_head - z is exactly zero
+    // on the surface, as linear theory's exp(k z) is not under a crest or over a trough. Times
+    // outside the bracket are clamped to its ends.
     WaveSample sample(double x, double y, double t, double z = 0.0) const;
 
     double height(double x, double y, double t) const override;
     double height_and_velocity(const Vec3& world_point, double t, Vec3& velocity) const override;
+    double height_and_pressure(const Vec3& world_point, double t, double& pressure_head,
+                               Vec3* velocity) const override;
     Vec3 velocity(const Vec3& world_point, double t) const override;
 
-    // rad/m, the variance-weighted mean |k| of a cascade, which sets its depth decay exp(k z).
+    // rad/m, the variance-weighted mean |k| of a cascade, which sets the depth decay of its
+    // velocity and pressure.
     double decay_wavenumber(int cascade) const;
 
 private:
@@ -103,10 +112,11 @@ private:
     void transform(int slot);
     void cache_blend(double t);
     double blend_weight(double t) const;
-    WaveSample evaluate(double x, double y, double t, double z, bool with_velocity) const;
+    WaveSample evaluate(double x, double y, double t, double z, bool with_velocity,
+                        bool with_pressure) const;
     template <typename Fetch>
-    WaveSample evaluate_with(double x, double y, double z, bool with_velocity, float wa, float wb,
-                             Fetch fetch) const;
+    WaveSample evaluate_with(double x, double y, double z, bool with_velocity, bool with_pressure,
+                             float wa, float wb, Fetch fetch) const;
 
     HeightfieldParams params_;
     // Only active cells of the packed spectra are ever written, and they transform out of place

@@ -24,6 +24,19 @@ public:
         velocity = Vec3::Zero();
         return height(world_point.x(), world_point.y(), t);
     }
+
+    // Surface height above `world_point` and the pressure head p / (rho g) there, m, relative to
+    // the atmosphere, with the water velocity written to `velocity` when it is non-null. The
+    // pressure must vanish where world_point.z() equals the height. The default is the hydrostatic
+    // head below the local surface, height - z, at every depth; a surface that knows its wave
+    // kinematics overrides it with the depth-decayed dynamic pressure.
+    virtual double height_and_pressure(const Vec3& world_point, double t, double& pressure_head,
+                                       Vec3* velocity) const {
+        const double h = velocity ? height_and_velocity(world_point, t, *velocity)
+                                  : height(world_point.x(), world_point.y(), t);
+        pressure_head = h - world_point.z();
+        return h;
+    }
 };
 
 // Still water at a constant level. compute_hydrostatics recognises it and skips the per-vertex
@@ -80,11 +93,14 @@ struct HydrostaticResult {
 };
 
 // Per-vertex working storage. Reuse one across calls on the same mesh to avoid allocating.
-// After a call, `offsets` holds each vertex's world-frame offset from the reference point and
-// `depths` its depth below the surface (negative above it).
+// After a call, `offsets` holds each vertex's world-frame offset from the reference point,
+// `depths` its geometric depth below the surface (negative above it), which decides what is wet,
+// and `pressure_heads` the pressure there over rho g, which loads the wetted surface. The two are
+// equal in flat water.
 struct HydrostaticScratch {
     std::vector<Vec3> offsets;
     std::vector<double> depths;
+    std::vector<double> pressure_heads;
     // Set to request the water velocity at every vertex. It is filled, and `has_velocities` set,
     // only for a surface other than FlatWater, still water being implied otherwise.
     bool sample_velocities = false;
@@ -92,13 +108,15 @@ struct HydrostaticScratch {
     std::vector<Vec3> velocities;
 };
 
-// Integrates hydrostatic pressure rho*g*depth over the wetted part of a closed, outward-wound
-// mesh. `pose.position` is the world position of params.reference_point and `pose.orientation`
-// rotates mesh-frame vectors into the world; velocities are ignored.
+// Integrates the water pressure, WaterSurface::height_and_pressure (rho*g*depth in flat water),
+// over the wetted part of a closed, outward-wound mesh. `pose.position` is the world position of
+// params.reference_point and `pose.orientation` rotates mesh-frame vectors into the world;
+// velocities are ignored.
 //
-// Depth is taken at the vertices and is linear across each (sub)triangle, which is exact for flat
-// water and approximates a wave surface by its chord between vertices. Triangles cut by the
-// surface are clipped at the interpolated waterline.
+// Depth and pressure are taken at the vertices and are linear across each (sub)triangle, which is
+// exact for flat water and approximates a wave surface by its chord between vertices. Triangles
+// cut by the surface are clipped at the waterline interpolated from the geometric depth, where the
+// pressure is zero. The volume and centre of buoyancy are geometric, from the depth alone.
 HydrostaticResult compute_hydrostatics(const TriMesh& mesh, const State& pose,
                                        const WaterSurface& water, double t,
                                        const HydrostaticParams& params,
