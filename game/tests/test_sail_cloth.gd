@@ -61,6 +61,10 @@ func _initialize() -> void:
 	var main: SailCloth = boat.get_node("Visual/MainCloth")
 	var jib: SailCloth = boat.get_node("Visual/JibCloth")
 	var cloths := [main, jib]
+	for cloth in cloths:
+		if not (cloth.material_override is ShaderMaterial):
+			_fail("%s cloth has no sail ShaderMaterial" % cloth.sail)
+			return
 	# The test drives the boat and the cloth itself so every frame is exactly one cloth step, the
 	# cost of a frame at 60 fps.
 	boat.set_process(false)

@@ -36,8 +36,8 @@ var jib_sail: SailCloth
 var last_error := ""
 
 var _boat: Node3D
-var _main_material: StandardMaterial3D
-var _jib_material: StandardMaterial3D
+var _main_material: ShaderMaterial
+var _jib_material: ShaderMaterial
 var _main_geometry := {}
 var _jib_geometry := {}
 
@@ -133,10 +133,8 @@ func build() -> bool:
 	jib_sail = get_node_or_null("JibCloth") as SailCloth
 	if main_sail == null or jib_sail == null:
 		return _fail("BoatVisual needs SailCloth children MainCloth and JibCloth")
-	_main_material = _sail_material()
-	_jib_material = _sail_material()
-	main_sail.material_override = _main_material
-	jib_sail.material_override = _jib_material
+	_main_material = _sail_material(main_sail)
+	_jib_material = _sail_material(jib_sail)
 	return true
 
 
@@ -163,8 +161,8 @@ func update_from_state() -> void:
 	var main_swing := _swing_for_chord_angle(_main_geometry, deg_to_rad(float(state["main_angle_deg"])))
 	boom.basis = Basis(Vector3(0.0, 0.0, 1.0), main_swing)
 
-	_main_material.albedo_color = _sail_colour(state, "main")
-	_jib_material.albedo_color = _sail_colour(state, "jib")
+	_main_material.set_shader_parameter("cloth_color", _sail_colour(state, "main"))
+	_jib_material.set_shader_parameter("cloth_color", _sail_colour(state, "jib"))
 
 
 # The sail's chord angle is measured in the body xy plane from dead aft, positive with the clew to
@@ -325,5 +323,9 @@ func _material(colour: Color) -> StandardMaterial3D:
 	return material
 
 
-func _sail_material() -> StandardMaterial3D:
-	return _material(SAIL_COLOUR)
+# Each sail gets its own copy of the scene's material so the trim tint of one does not colour the other.
+func _sail_material(sail: SailCloth) -> ShaderMaterial:
+	var material := sail.material_override.duplicate() as ShaderMaterial
+	material.set_shader_parameter("cloth_color", SAIL_COLOUR)
+	sail.material_override = material
+	return material
