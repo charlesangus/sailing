@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <godot_cpp/classes/array_mesh.hpp>
@@ -43,6 +44,13 @@ class SailBoat;
 // A reefing sail keeps its current mesh with the pins scaled about the tack, so the cloth gathers
 // or stretches through the transition, and swaps to the other mesh once the reef reaches it.
 // A headsail gets the mast as a capsule collider, from the dossier's mast windage strips.
+//
+// The sails of one boat step together: everything that reads the sim or the scene is gathered on
+// the main thread, each sail's Cloth::step then runs on its own thread (the caller's and Godot's
+// WorkerThreadPool's), and the meshes are written on the main thread once all have joined. Each
+// cloth touches only its own state while stepping, so the result does not depend on the threads.
+// Under _process the first of a boat's processing cloths to run in a frame advances them all and
+// the rest skip that frame, so no node waits on a sibling whose turn may not have come.
 class SailCloth : public godot::MeshInstance3D {
     GDCLASS(SailCloth, godot::MeshInstance3D)
 
@@ -52,11 +60,16 @@ public:
 
     // Builds the mesh at rest, so the sail shows before its first step.
     void _ready() override;
+    void _enter_tree() override;
+    void _exit_tree() override;
     void _process(double delta) override;
 
     // Steps the cloth by `delta` of wall time at the fixed step, at most max_steps_per_frame steps,
     // the rest dropped, and refreshes the mesh and the node's placement.
     void advance(double delta);
+    // advance() for several cloths at once, their steps run in parallel. Entries that are not
+    // SailCloth nodes are ignored.
+    static void advance_group(const godot::Array& cloths, double delta);
 
     // Empty finds the nearest SailBoat ancestor.
     void set_boat_path(const godot::NodePath& path);
@@ -67,6 +80,10 @@ public:
     int get_target_particles() const { return target_particles_; }
     void set_step_hz(double hz);
     double get_step_hz() const { return step_hz_; }
+    void set_substep_hz(double hz);
+    double get_substep_hz() const { return substep_hz_; }
+    // The rate the active cloth actually substeps a fixed step at, after the cloth's substep cap.
+    double get_effective_substep_hz() const;
     void set_max_steps_per_frame(int n);
     int get_max_steps_per_frame() const { return max_steps_per_frame_; }
     void set_pressure_scale(double s);
@@ -76,10 +93,14 @@ public:
     bool is_reefed_mesh() const { return active_ == reefed_.get() && reefed_ != nullptr; }
     int get_particle_count() const;
     godot::String get_last_error() const { return last_error_; }
-    // Thread CPU time of advance(), us: the mean over the last kCostWindow calls that stepped, and
-    // the latest call that stepped.
-    double get_frame_cost_us() const { return frame_cost_us_; }
-    double get_last_frame_cost_us() const { return last_frame_cost_us_; }
+    // This sail's CPU time per advance, us, summed over the threads it ran on: the mean over the
+    // last 60 advances that stepped, and the latest one that stepped.
+    double get_frame_cost_us() const { return own_cost_.mean; }
+    double get_last_frame_cost_us() const { return own_cost_.last; }
+    // Wall time of the whole advance this cloth last took part in, us, gathering and mesh writing
+    // included: what the frame waited for all the cloths stepped with it. Mean and latest, as above.
+    double get_group_cost_us() const { return group_cost_.mean; }
+    double get_last_group_cost_us() const { return group_cost_.last; }
     // Per strip, foot to head: the pressure applied (Pa, before the chordwise shape) and the
     // luff and flutter state it was read with.
     godot::Array get_strip_loads() const;
@@ -106,6 +127,17 @@ private:
         std::unique_ptr<sailvis::Cloth> cloth;
     };
 
+    struct CostWindow {
+        static constexpr int kSize = 60;
+        std::array<double, kSize> samples{};
+        int count = 0;
+        int next = 0;
+        double mean = 0.0;
+        double last = 0.0;
+        void record(double us);
+        void reset() { *this = CostWindow{}; }
+    };
+
     struct StripLoad {
         double pascals = 0.0;
         bool luffing = false;
@@ -123,16 +155,23 @@ private:
     void place_pins(SailShape& shape, const SailBoat& boat, double reef, double swing);
     void read_loads(const SailBoat& boat);
     void apply_pressure(SailShape& shape);
-    void step_once(const SailBoat& boat);
+    void gather(const SailBoat& boat);
+    // The three phases of an advance: prepare() and finish() on the main thread, run_steps() on
+    // any thread, touching nothing but the active cloth and the pending_* fields.
+    void prepare(double delta);
+    void run_steps();
+    void finish();
+    static void run_steps_task(void* cloth);
+    static void advance_cloths(const std::vector<SailCloth*>& cloths, double delta);
     void write_mesh();
     void place_node(const SailBoat& boat);
     void fail(const char* what, const char* detail);
-    void record_cost(double us);
 
     godot::NodePath boat_path_;
     godot::String sail_ = "main";
     int target_particles_ = 1000;
     double step_hz_ = 60.0;
+    double substep_hz_ = 480.0;
     int max_steps_per_frame_ = 2;
     double pressure_scale_ = 1.0;
 
@@ -151,18 +190,21 @@ private:
     std::array<StripLoad, sail::kSailStrips> loads_{};
     double accumulator_ = 0.0;
 
+    SailBoat* pending_boat_ = nullptr;
+    int pending_steps_ = 0;
+    float pending_dt_ = 0.0f;
+    double pending_cpu_us_ = 0.0;
+    std::string pending_error_;
+    std::uint64_t group_frame_ = ~std::uint64_t{0};
+
     godot::Ref<godot::ArrayMesh> array_mesh_;
     godot::PackedVector3Array vertices_;
     godot::PackedVector3Array normals_;
     godot::PackedVector2Array uvs_;
     godot::PackedInt32Array indices_;
 
-    static constexpr int kCostWindow = 60;
-    std::array<double, kCostWindow> costs_{};
-    int cost_count_ = 0;
-    int cost_next_ = 0;
-    double frame_cost_us_ = 0.0;
-    double last_frame_cost_us_ = 0.0;
+    CostWindow own_cost_;
+    CostWindow group_cost_;
 };
 
 }  // namespace sailgd

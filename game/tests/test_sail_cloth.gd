@@ -7,6 +7,9 @@ const CLEW_TOLERANCE_M := 0.02
 const REEF_FRAMES_MAX := 1500
 # Bounds on the cloth's extent: a sail that blew up would leave these far behind.
 const MAX_EXTENT_M := 20.0
+# The main has no collider to tunnel through; the jib must not cross the mast.
+const MAIN_SUBSTEP_HZ := 240.0
+const JIB_SUBSTEP_HZ := 480.0
 
 
 func _fail(message: String) -> void:
@@ -17,8 +20,7 @@ func _fail(message: String) -> void:
 func _step(boat: SailBoat, cloths: Array, frames: int) -> void:
 	for i in frames:
 		boat.step_seconds(DT)
-		for cloth in cloths:
-			cloth.advance(DT)
+		SailCloth.advance_group(cloths, DT)
 
 
 func _shape_error(boat: SailBoat, cloth: SailCloth) -> String:
@@ -79,16 +81,26 @@ func _initialize() -> void:
 		if not loaded:
 			_fail("%s cloth carries no pressure: %s" % [cloth.sail, loads])
 			return
-	var cost: float = main.frame_cost_us + jib.frame_cost_us
-	print("cloth CPU: main %d particles %.0f us, jib %d particles %.0f us, total %.0f us per frame" % [
-		main.get_particle_count(), main.frame_cost_us, jib.get_particle_count(), jib.frame_cost_us,
-		cost])
+	for pair in [[main, MAIN_SUBSTEP_HZ], [jib, JIB_SUBSTEP_HZ]]:
+		var cloth: SailCloth = pair[0]
+		var rate: float = cloth.get_effective_substep_hz()
+		if not is_equal_approx(rate, pair[1]):
+			_fail("%s cloth substeps at %.1f Hz, want %.0f" % [cloth.sail, rate, pair[1]])
+			return
+	# The sails step in parallel, so the frame pays the wall time of the group, not the sum.
+	var cost: float = main.group_cost_us
+	if not is_equal_approx(cost, jib.group_cost_us):
+		_fail("main and jib were not advanced as one group")
+		return
+	print("cloth: main %d particles at %.0f Hz %.0f us CPU, jib %d particles at %.0f Hz %.0f us CPU, %.0f us wall per frame" % [
+		main.get_particle_count(), main.get_effective_substep_hz(), main.frame_cost_us,
+		jib.get_particle_count(), jib.get_effective_substep_hz(), jib.frame_cost_us, cost])
 	# The budget is for the release build; a Debug extension, with asserts and -O1, would only
 	# measure the build type.
 	if not SailCloth.is_release_build():
 		print("cloth budget of %.0f us not checked: the extension is not a release build" % BUDGET_US)
 	elif cost >= BUDGET_US:
-		_fail("cloth costs %.0f us of CPU per frame, budget %.0f" % [cost, BUDGET_US])
+		_fail("cloth costs %.0f us of wall time per frame, budget %.0f" % [cost, BUDGET_US])
 		return
 
 	boat.wind_speed_kn = 20.0

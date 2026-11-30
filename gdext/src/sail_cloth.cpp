@@ -1,6 +1,7 @@
 #include "sail_cloth.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <stdexcept>
@@ -10,6 +11,7 @@
 
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/classes/worker_thread_pool.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
@@ -65,12 +67,23 @@ std::optional<sailvis::Capsule> mast_capsule(const sail::WindageParams& windage)
     return c;
 }
 
-// CPU time of the calling thread rather than wall time, so that the cost reads the same on a host
-// busy with other work; the cloth runs on the main thread, where the two agree when it is idle.
+// CPU time of the calling thread rather than wall time, so that a sail's own cost reads the same
+// on a host busy with other work and is not inflated by waiting for the other sails.
 double thread_cpu_us() {
     timespec t{};
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return static_cast<double>(t.tv_sec) * 1e6 + static_cast<double>(t.tv_nsec) * 1e-3;
+}
+
+double wall_us() {
+    using clock = std::chrono::steady_clock;
+    return std::chrono::duration<double, std::micro>(clock::now().time_since_epoch()).count();
+}
+
+// The SailCloth nodes in the tree, in the order they entered it; touched on the main thread only.
+std::vector<SailCloth*>& live_cloths() {
+    static std::vector<SailCloth*> cloths;
+    return cloths;
 }
 
 }  // namespace
@@ -171,8 +184,8 @@ void SailCloth::build(const SailBoat& boat) {
     if (kind_ == sailvis::SailKind::headsail) mast_ = mast_capsule(sim.windage().params());
 
     accumulator_ = 0.0;
-    cost_count_ = 0;
-    cost_next_ = 0;
+    own_cost_.reset();
+    group_cost_.reset();
     built_generation_ = boat.sim_generation();
     built_ = true;
     failed_ = false;
@@ -185,7 +198,9 @@ void SailCloth::start_cloth(SailShape& shape, const SailBoat& boat, double swing
     if (const sail::SheetGeometry* g = boat.sail_geometry(index_)) {
         for (sailvis::Vec3f& p : start.positions) p = to_f(g->rotated(to_d(p), swing));
     }
-    shape.cloth = std::make_unique<sailvis::Cloth>(start, shape.pins);
+    sailvis::ClothParams params;
+    params.substep_hz = static_cast<float>(substep_hz_);
+    shape.cloth = std::make_unique<sailvis::Cloth>(start, shape.pins, params);
     if (mast_) shape.cloth->set_colliders({&*mast_, 1});
 
     const std::size_t n = start.positions.size();
@@ -270,7 +285,7 @@ void SailCloth::apply_pressure(SailShape& shape) {
     shape.cloth->set_pressure(shape.pressure);
 }
 
-void SailCloth::step_once(const SailBoat& boat) {
+void SailCloth::gather(const SailBoat& boat) {
     const sail::BoatSim& sim = *boat.sim();
     const double reef = sim.sails().trim(index_).reef;
     const double swing = boat.sail_swing(index_);
@@ -283,7 +298,7 @@ void SailCloth::step_once(const SailBoat& boat) {
         const sail::Vec3 g = state->orientation.conjugate() * sail::Vec3(0.0, 0.0, -kGravity);
         shape.cloth->params().gravity = to_f(g);
     }
-    shape.cloth->step(static_cast<float>(1.0 / step_hz_));
+    shape.cloth->params().substep_hz = static_cast<float>(substep_hz_);
 }
 
 void SailCloth::write_mesh() {
@@ -324,14 +339,14 @@ void SailCloth::place_node(const SailBoat& boat) {
     set_global_transform(boat.get_global_transform() * hull);
 }
 
-void SailCloth::record_cost(double us) {
-    last_frame_cost_us_ = us;
-    costs_[cost_next_] = us;
-    cost_next_ = (cost_next_ + 1) % kCostWindow;
-    cost_count_ = std::min(cost_count_ + 1, kCostWindow);
+void SailCloth::CostWindow::record(double us) {
+    last = us;
+    samples[next] = us;
+    next = (next + 1) % kSize;
+    count = std::min(count + 1, kSize);
     double sum = 0.0;
-    for (int i = 0; i < cost_count_; ++i) sum += costs_[i];
-    frame_cost_us_ = sum / cost_count_;
+    for (int i = 0; i < count; ++i) sum += samples[i];
+    mean = sum / count;
 }
 
 void SailCloth::_ready() {
@@ -349,9 +364,27 @@ void SailCloth::_ready() {
     }
 }
 
+void SailCloth::_enter_tree() { live_cloths().push_back(this); }
+
+void SailCloth::_exit_tree() {
+    std::vector<SailCloth*>& live = live_cloths();
+    live.erase(std::remove(live.begin(), live.end(), this), live.end());
+}
+
 void SailCloth::_process(double delta) {
-    if (godot::Engine::get_singleton()->is_editor_hint()) return;
-    advance(delta);
+    godot::Engine* engine = godot::Engine::get_singleton();
+    if (engine->is_editor_hint()) return;
+    const std::uint64_t frame = engine->get_process_frames();
+    if (group_frame_ == frame) return;
+    const SailBoat* boat = find_boat();
+    std::vector<SailCloth*> group;
+    for (SailCloth* c : live_cloths()) {
+        if (c == this || (c->is_processing() && c->group_frame_ != frame && c->find_boat() == boat)) {
+            c->group_frame_ = frame;
+            group.push_back(c);
+        }
+    }
+    advance_cloths(group, delta);
 }
 
 void SailCloth::ensure_built(const SailBoat& boat) {
@@ -369,25 +402,70 @@ bool SailCloth::is_release_build() {
 #endif
 }
 
-void SailCloth::advance(double delta) {
+void SailCloth::prepare(double delta) {
+    pending_boat_ = nullptr;
+    pending_steps_ = 0;
+    pending_cpu_us_ = 0.0;
+    pending_error_.clear();
     SailBoat* boat = find_boat();
     if (!boat || !boat->sim() || !std::isfinite(delta) || delta < 0.0) return;
     if (failed_ && failed_generation_ == boat->sim_generation()) return;
 
     const double start = thread_cpu_us();
-    int steps = 0;
     try {
         ensure_built(*boat);
         accumulator_ += delta;
         const double h = 1.0 / step_hz_;
+        int steps = 0;
         while (accumulator_ >= h && steps < max_steps_per_frame_) {
-            step_once(*boat);
             accumulator_ -= h;
             ++steps;
         }
         // A hitch longer than the cap is dropped rather than carried into later frames.
         if (accumulator_ >= h) accumulator_ = 0.0;
-        if (steps > 0) write_mesh();
+        // The sim does not move between the steps of one advance, so one gather serves them all:
+        // after a step the pins rest on their targets and hold there.
+        if (steps > 0) gather(*boat);
+        pending_steps_ = steps;
+        pending_dt_ = static_cast<float>(h);
+    } catch (const std::exception& e) {
+        fail("update", e.what());
+        return;
+    } catch (...) {
+        fail("update", "unknown exception");
+        return;
+    }
+    pending_boat_ = boat;
+    pending_cpu_us_ = thread_cpu_us() - start;
+}
+
+void SailCloth::run_steps() {
+    if (pending_steps_ == 0) return;
+    const double start = thread_cpu_us();
+    try {
+        sailvis::Cloth& cloth = *active_->cloth;
+        for (int k = 0; k < pending_steps_; ++k) cloth.step(pending_dt_);
+    } catch (const std::exception& e) {
+        pending_error_ = e.what();
+    } catch (...) {
+        pending_error_ = "unknown exception";
+    }
+    pending_cpu_us_ += thread_cpu_us() - start;
+}
+
+void SailCloth::run_steps_task(void* cloth) { static_cast<SailCloth*>(cloth)->run_steps(); }
+
+void SailCloth::finish() {
+    SailBoat* boat = pending_boat_;
+    pending_boat_ = nullptr;
+    if (!boat) return;
+    if (!pending_error_.empty()) {
+        fail("update", pending_error_.c_str());
+        return;
+    }
+    const double start = thread_cpu_us();
+    try {
+        if (pending_steps_ > 0) write_mesh();
         place_node(*boat);
     } catch (const std::exception& e) {
         fail("update", e.what());
@@ -396,7 +474,45 @@ void SailCloth::advance(double delta) {
         fail("update", "unknown exception");
         return;
     }
-    if (steps > 0) record_cost(thread_cpu_us() - start);
+    if (pending_steps_ > 0) own_cost_.record(pending_cpu_us_ + thread_cpu_us() - start);
+}
+
+void SailCloth::advance_cloths(const std::vector<SailCloth*>& cloths, double delta) {
+    const double start = wall_us();
+    std::vector<SailCloth*> stepping;
+    for (SailCloth* c : cloths) {
+        c->prepare(delta);
+        if (c->pending_steps_ > 0) stepping.push_back(c);
+    }
+
+    // The caller steps the first cloth itself rather than idling while the pool does.
+    godot::WorkerThreadPool* pool = godot::WorkerThreadPool::get_singleton();
+    std::vector<godot::WorkerThreadPool::TaskID> tasks;
+    for (std::size_t i = 1; i < stepping.size(); ++i) {
+        if (pool) {
+            tasks.push_back(pool->add_native_task(&SailCloth::run_steps_task, stepping[i], true));
+        } else {
+            stepping[i]->run_steps();
+        }
+    }
+    if (!stepping.empty()) stepping.front()->run_steps();
+    for (godot::WorkerThreadPool::TaskID t : tasks) pool->wait_for_task_completion(t);
+
+    for (SailCloth* c : cloths) c->finish();
+    if (stepping.empty()) return;
+    const double cost = wall_us() - start;
+    for (SailCloth* c : cloths) c->group_cost_.record(cost);
+}
+
+void SailCloth::advance(double delta) { advance_cloths({this}, delta); }
+
+void SailCloth::advance_group(const godot::Array& cloths, double delta) {
+    std::vector<SailCloth*> group;
+    for (int64_t i = 0; i < cloths.size(); ++i) {
+        SailCloth* c = godot::Object::cast_to<SailCloth>(static_cast<godot::Object*>(cloths[i]));
+        if (c && std::find(group.begin(), group.end(), c) == group.end()) group.push_back(c);
+    }
+    advance_cloths(group, delta);
 }
 
 void SailCloth::set_boat_path(const godot::NodePath& path) {
@@ -427,6 +543,22 @@ void SailCloth::set_step_hz(double hz) {
         return;
     }
     step_hz_ = hz;
+}
+
+void SailCloth::set_substep_hz(double hz) {
+    if (!std::isfinite(hz) || hz <= 0.0) {
+        godot::UtilityFunctions::push_error("SailCloth: substep_hz must be finite and > 0");
+        return;
+    }
+    substep_hz_ = hz;
+}
+
+double SailCloth::get_effective_substep_hz() const {
+    if (!active_ || !active_->cloth) return 0.0;
+    const sailvis::Cloth& cloth = *active_->cloth;
+    const float dt = static_cast<float>(1.0 / step_hz_);
+    const float simulated = cloth.simulated_dt(dt);
+    return simulated > 0.0f ? cloth.substeps_for(dt) / static_cast<double>(simulated) : 0.0;
 }
 
 void SailCloth::set_max_steps_per_frame(int n) {
@@ -475,6 +607,8 @@ void SailCloth::_bind_methods() {
     using godot::PropertyInfo;
 
     ClassDB::bind_method(D_METHOD("advance", "delta"), &SailCloth::advance);
+    ClassDB::bind_static_method("SailCloth", D_METHOD("advance_group", "cloths", "delta"),
+                                &SailCloth::advance_group);
     ClassDB::bind_method(D_METHOD("set_boat_path", "path"), &SailCloth::set_boat_path);
     ClassDB::bind_method(D_METHOD("get_boat_path"), &SailCloth::get_boat_path);
     ClassDB::bind_method(D_METHOD("set_sail", "sail"), &SailCloth::set_sail);
@@ -483,6 +617,10 @@ void SailCloth::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_target_particles"), &SailCloth::get_target_particles);
     ClassDB::bind_method(D_METHOD("set_step_hz", "hz"), &SailCloth::set_step_hz);
     ClassDB::bind_method(D_METHOD("get_step_hz"), &SailCloth::get_step_hz);
+    ClassDB::bind_method(D_METHOD("set_substep_hz", "hz"), &SailCloth::set_substep_hz);
+    ClassDB::bind_method(D_METHOD("get_substep_hz"), &SailCloth::get_substep_hz);
+    ClassDB::bind_method(D_METHOD("get_effective_substep_hz"),
+                         &SailCloth::get_effective_substep_hz);
     ClassDB::bind_method(D_METHOD("set_max_steps_per_frame", "n"),
                          &SailCloth::set_max_steps_per_frame);
     ClassDB::bind_method(D_METHOD("get_max_steps_per_frame"), &SailCloth::get_max_steps_per_frame);
@@ -494,6 +632,8 @@ void SailCloth::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_last_error"), &SailCloth::get_last_error);
     ClassDB::bind_method(D_METHOD("get_frame_cost_us"), &SailCloth::get_frame_cost_us);
     ClassDB::bind_method(D_METHOD("get_last_frame_cost_us"), &SailCloth::get_last_frame_cost_us);
+    ClassDB::bind_method(D_METHOD("get_group_cost_us"), &SailCloth::get_group_cost_us);
+    ClassDB::bind_method(D_METHOD("get_last_group_cost_us"), &SailCloth::get_last_group_cost_us);
     ClassDB::bind_method(D_METHOD("get_strip_loads"), &SailCloth::get_strip_loads);
     ClassDB::bind_method(D_METHOD("get_clew_global"), &SailCloth::get_clew_global);
     ClassDB::bind_static_method("SailCloth", D_METHOD("is_release_build"),
@@ -507,6 +647,8 @@ void SailCloth::_bind_methods() {
                               "16,5000,1"),
                  "set_target_particles", "get_target_particles");
     ADD_PROPERTY(PropertyInfo(godot::Variant::FLOAT, "step_hz"), "set_step_hz", "get_step_hz");
+    ADD_PROPERTY(PropertyInfo(godot::Variant::FLOAT, "substep_hz"), "set_substep_hz",
+                 "get_substep_hz");
     ADD_PROPERTY(PropertyInfo(godot::Variant::INT, "max_steps_per_frame",
                               godot::PROPERTY_HINT_RANGE, "1,8,1"),
                  "set_max_steps_per_frame", "get_max_steps_per_frame");
@@ -515,6 +657,9 @@ void SailCloth::_bind_methods() {
     ADD_PROPERTY(PropertyInfo(godot::Variant::FLOAT, "frame_cost_us", godot::PROPERTY_HINT_NONE, "",
                               godot::PROPERTY_USAGE_READ_ONLY | godot::PROPERTY_USAGE_EDITOR),
                  "", "get_frame_cost_us");
+    ADD_PROPERTY(PropertyInfo(godot::Variant::FLOAT, "group_cost_us", godot::PROPERTY_HINT_NONE, "",
+                              godot::PROPERTY_USAGE_READ_ONLY | godot::PROPERTY_USAGE_EDITOR),
+                 "", "get_group_cost_us");
 }
 
 }  // namespace sailgd

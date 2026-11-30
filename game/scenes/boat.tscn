@@ -18,6 +18,10 @@ script = ExtResource("2_visual")
 
 [node name="MainCloth" type="SailCloth" parent="Visual"]
 sail = "main"
+target_particles = 900
+substep_hz = 240.0
 
 [node name="JibCloth" type="SailCloth" parent="Visual"]
 sail = "jib"
+target_particles = 480
+substep_hz = 480.0
