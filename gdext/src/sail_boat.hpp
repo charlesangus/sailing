@@ -106,6 +106,13 @@ public:
     // with no boat or no such sail.
     godot::Array get_sail_strips(const godot::String& sail) const;
     godot::Dictionary get_sail_pose(const godot::String& sail) const;
+    // The sheet of the sheeted sail named `sail` as the sheet controller last set it, in the hull
+    // frame as core (x, y, z), the frame of BoatVisual's HullFrame: sheet_point (the boom strop or
+    // the clew, swung), lead (the traveler car where it is on its track, or the jib car block of
+    // the sheet in use), sheet_length (m, from its control), slack (m, sheet_length less the
+    // straight distance, never negative) and luffing. A jib also gets lazy_lead and
+    // lazy_sheet_length for its other sheet. Empty with no boat or for an unsheeted sail.
+    godot::Dictionary get_sheet_state(const godot::String& sail) const;
 
     // Not bound; for the extension's visual nodes, which only read. sim_generation() changes
     // whenever a new BoatSim is loaded, so a reader can tell that what it built from sim() is stale.
@@ -127,6 +134,10 @@ public:
     static godot::Vector3 compass_dir(double bearing_deg);
     static godot::Basis core_to_godot_basis();
     static godot::Basis hull_to_local_basis();
+    // The rig's bend under the backstay control, from rig_bend.hpp, for scripts that draw it.
+    static double mast_bend_for_backstay(double backstay);
+    static double forestay_sag_for_backstay(double backstay);
+    static double rig_bow(double s);
 
 protected:
     static void _bind_methods();

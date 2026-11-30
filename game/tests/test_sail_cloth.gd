@@ -5,9 +5,13 @@ const FRAMES := 300
 const BUDGET_US := 2000.0
 const CLEW_TOLERANCE_M := 0.02
 const REEF_FRAMES_MAX := 1500
+const TACK_FRAMES_MAX := 900
+const SETTLE_FRAMES := 120
 # Bounds on the cloth's extent: a sail that blew up would leave these far behind.
 const MAX_EXTENT_M := 20.0
-# The main has no collider to tunnel through; the jib must not cross the mast.
+# Deeper than this inside the mast collider counts as tunnelling: the solver may leave a particle
+# a little inside between its collision passes.
+const MAST_PENETRATION_M := 0.02
 const MAIN_SUBSTEP_HZ := 240.0
 const JIB_SUBSTEP_HZ := 480.0
 
@@ -129,8 +133,24 @@ func _initialize() -> void:
 	boat.jib_sheet_port = 0.7
 	boat.jib_sheet_starboard = 0.7
 	boat.tiller = 1.0
-	_step(boat, cloths, FRAMES)
+	var jib_side := signf(float(boat.get_state()["jib_angle_deg"]))
+	var crossed_at := -1
+	var clearance := INF
+	var frame := 0
+	while frame < TACK_FRAMES_MAX and (crossed_at < 0 or frame < crossed_at + SETTLE_FRAMES):
+		_step(boat, cloths, 1)
+		if crossed_at < 0 and signf(float(boat.get_state()["jib_angle_deg"])) == -jib_side:
+			crossed_at = frame
+		clearance = minf(clearance, jib.get_min_mast_clearance())
+		frame += 1
 	boat.tiller = 0.0
+	if crossed_at < 0:
+		_fail("hard over: the jib did not cross in %d frames" % TACK_FRAMES_MAX)
+		return
+	if clearance < -MAST_PENETRATION_M:
+		_fail("hard over: a jib particle went %.3f m inside the mast" % -clearance)
+		return
+	print("hard over: jib crossed after %d frames, least mast clearance %.3f m" % [crossed_at, clearance])
 	for cloth in cloths:
 		var error := _shape_error(boat, cloth)
 		if not error.is_empty():

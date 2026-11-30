@@ -28,45 +28,24 @@ namespace sailgd {
 
 class SailBoat;
 
-// One sail of a SailBoat as XPBD cloth, shaped by the sim's aero load and never feeding back.
+// One sail of a SailBoat as XPBD cloth in the hull frame, shaped by the sim's aero load and never
+// feeding back into it.
 //
-// The cloth lives in the hull frame. Each fixed step it pins the luff where sails.json puts it and
-// the foot and clew where the sheet has swung them, loads every triangle with the pressure of the
-// strip of the sail it lies in, and steps sailvis; each frame that stepped, the mesh is rewritten
-// with normals and chord/span UVs. The node places itself on the boat with the hull-frame map of
-// frames.hpp, so its vertices are hull-frame points.
+// Each spanwise strip loads its triangles with the dynamic pressure of its apparent wind times its
+// normal-force coefficient Cn = Cl cos(aoa) + Cd sin(aoa); Cl is odd in the angle of attack, so a
+// backed strip's load reverses by itself. A luffing strip adds a luff bubble and a stalled one leech
+// flutter, both at the sim's flutter phase. Telltales on the jib luff and the main leech take their
+// state from the strip angle of attack at their height.
 //
-// Pressure on a strip is the dynamic pressure of its apparent wind in the mast-normal plane times
-// its normal-force coefficient Cn = Cl cos(aoa) + Cd sin(aoa), which carries the sign that puts
-// the load on the leeward face, reversed when the strip is backed. Spanwise it is interpolated
-// between the strip centres; chordwise it is shaped by sqrt((1 - u) / (u + u0)), a flat plate's
-// leading-edge-heavy loading softened at the luff, normalised so the sail's area-weighted mean
-// pressure is the strips'.
+// The luff is pinned to the mast and forestay as rig_bend.hpp bends them under the backstay, the
+// foot and clew where the sheet has swung them, and a headsail collides with the bent mast. A
+// reefing sail keeps its mesh with the pins scaled about the tack and swaps to the other mesh once
+// the reef reaches it.
 //
-// A luffing strip adds an oscillating pressure in a band at the luff, at the sim's flutter phase,
-// growing from a bubble to flogging as its angle of attack falls to zero; a stalled strip adds a
-// smaller one at the leech. Both scale with the strip's dynamic pressure and are computed once per
-// strip, so the per-triangle cost is two multiply-adds.
-//
-// Telltales ride on the cloth: pairs of short verlet ribbons, one on each face, at three heights
-// along the jib's luff and at four along the main's leech. Each is rooted once, at build, on the
-// cloth particle nearest its place in the sail's chord/span coordinates. Every stepped frame the
-// state function of sailvis maps the strip angle of attack, interpolated to the telltale's height,
-// to streaming, lifting, stalling or curling, and the ribbon follows it on the main thread in
-// finish(), on a clock that advances with the cloth's steps at a rate set by the sim's apparent
-// wind speed. They are drawn as one ribbon surface on a child node, red on the port face and green
-// on the starboard.
-//
-// A reefing sail keeps its current mesh with the pins scaled about the tack, so the cloth gathers
-// or stretches through the transition, and swaps to the other mesh once the reef reaches it.
-// A headsail gets the mast as a capsule collider, from the dossier's mast windage strips.
-//
-// The sails of one boat step together: everything that reads the sim or the scene is gathered on
-// the main thread, each sail's Cloth::step then runs on its own thread (the caller's and Godot's
-// WorkerThreadPool's), and the meshes are written on the main thread once all have joined. Each
-// cloth touches only its own state while stepping, so the result does not depend on the threads.
-// Under _process the first of a boat's processing cloths to run in a frame advances them all and
-// the rest skip that frame, so no node waits on a sibling whose turn may not have come.
+// The sails of one boat advance together, stepping in parallel, with the sim and the scene read and
+// written on the main thread only. Under _process the first of a boat's cloths to run in a frame
+// advances every one of them that can process. The steps are counted from the render delta, so the
+// cloth's look depends on frame timing and does not replay exactly, though the sim it reads does.
 class SailCloth : public godot::MeshInstance3D {
     GDCLASS(SailCloth, godot::MeshInstance3D)
 
@@ -124,6 +103,9 @@ public:
     godot::PackedInt32Array get_telltale_states() const;
     // The clew particle in global coordinates.
     godot::Vector3 get_clew_global() const;
+    // m, the least distance of any particle outside the mast collider's surface, negative inside;
+    // INF for a sail without one.
+    double get_min_mast_clearance() const;
     // Whether the extension was built with NDEBUG, as the release presets are; the frame cost is
     // only comparable to the budget in such a build.
     static bool is_release_build();
@@ -145,6 +127,9 @@ private:
         sailvis::TelltaleRole role = sailvis::TelltaleRole::jib_luff;
         sailvis::TelltaleState state = sailvis::TelltaleState::streaming;
         sailvis::Ribbon ribbon;
+        // The root's frame at the last step, unit vectors.
+        sailvis::Vec3f normal{0.0f, 1.0f, 0.0f};
+        sailvis::Vec3f span{0.0f, 0.0f, 1.0f};
         bool primed = false;
     };
 
@@ -152,7 +137,9 @@ private:
         sailvis::SailMesh mesh;
         std::vector<Telltale> telltales;
         double reef = 1.0;
+        // The first luff_pins of pins are the luff's.
         std::vector<std::uint32_t> pins;
+        std::size_t luff_pins = 0;
         std::vector<sail::Vec3> pin_rest;
         std::vector<sailvis::Vec3f> pin_targets;
         // Per triangle: the chordwise shape and the spanwise position between strip centres.
@@ -196,6 +183,9 @@ private:
     void start_cloth(SailShape& shape, const SailBoat& boat, double swing);
     void choose_shape(const SailBoat& boat, double reef, double swing);
     void place_pins(SailShape& shape, const SailBoat& boat, double reef, double swing);
+    // Where the bent mast or sagging forestay carries a luff point from its straight line.
+    sail::Vec3 luff_offset(const sail::Vec3& p, double backstay) const;
+    void bend_mast_collider(double backstay);
     void read_loads(const SailBoat& boat);
     void apply_pressure(SailShape& shape);
     void gather(const SailBoat& boat);
@@ -232,7 +222,11 @@ private:
     std::unique_ptr<SailShape> full_;
     std::unique_ptr<SailShape> reefed_;
     SailShape* active_ = nullptr;
+    static constexpr int kMastSegments = 4;
+    // The straight mast from base to top, and for a headsail the bent one it collides with.
     std::optional<sailvis::Capsule> mast_;
+    std::array<sailvis::Capsule, kMastSegments> mast_collider_{};
+    std::optional<std::array<sail::Vec3, 2>> forestay_;
     std::array<StripLoad, sail::kSailStrips> loads_{};
     double accumulator_ = 0.0;
 

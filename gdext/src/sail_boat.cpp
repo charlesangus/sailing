@@ -1,5 +1,6 @@
 #include "sail_boat.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <exception>
@@ -18,6 +19,7 @@
 #include <sail/wind.hpp>
 
 #include "frames.hpp"
+#include "rig_bend.hpp"
 
 namespace sailgd {
 
@@ -231,6 +233,33 @@ godot::Dictionary SailBoat::get_sail_pose(const godot::String& sail) const {
     return d;
 }
 
+godot::Dictionary SailBoat::get_sheet_state(const godot::String& sail) const {
+    godot::Dictionary d;
+    const std::optional<std::size_t> i = sail_index(sail);
+    const sail::SheetGeometry* g = i ? sail_geometry(*i) : nullptr;
+    if (!g) return d;
+    const auto hull = [](const sail::Vec3& p) { return godot::Vector3(p.x(), p.y(), p.z()); };
+    const sail::SheetController& sheets = boat_->sheets();
+    const bool is_main = *i == sheeted_main_;
+    const sail::SheetedSailState& st = is_main ? sheets.main() : sheets.jib();
+    const sail::Vec3 point = g->sheet_point(sail_swing(*i));
+    d["sheet_point"] = hull(point);
+    d["lead"] = hull(st.lead);
+    d["sheet_length"] = st.sheet_length;
+    d["slack"] = std::max(0.0, st.sheet_length - (point - st.lead).norm());
+    d["luffing"] = st.luffing;
+    if (!is_main) {
+        // The track is given on the port side, so a lead to port is the port sheet's.
+        const sail::Controls& c = sheets.controls();
+        const double lazy = st.lead.y() >= 0.0 ? c.jib_sheet_starboard : c.jib_sheet_port;
+        const double shortest = sheets.jib_sheet_range_min();
+        const double longest = sheets.jib_sheet_range_max();
+        d["lazy_lead"] = hull(sail::Vec3(st.lead.x(), -st.lead.y(), st.lead.z()));
+        d["lazy_sheet_length"] = longest - std::clamp(lazy, 0.0, 1.0) * (longest - shortest);
+    }
+    return d;
+}
+
 void SailBoat::restart_in_place() {
     const sail::Vec3 forward = frames::forward_to_world(get_transform().basis);
     const double heading =
@@ -404,6 +433,14 @@ godot::Vector3 SailBoat::compass_dir(double bearing_deg) {
 godot::Basis SailBoat::core_to_godot_basis() { return frames::to_basis(frames::world_map()); }
 
 godot::Basis SailBoat::hull_to_local_basis() { return frames::to_basis(frames::body_map()); }
+
+double SailBoat::mast_bend_for_backstay(double backstay) { return rig_bend::mast_bend(backstay); }
+
+double SailBoat::forestay_sag_for_backstay(double backstay) {
+    return rig_bend::forestay_sag(backstay);
+}
+
+double SailBoat::rig_bow(double s) { return rig_bend::bow(s); }
 
 godot::Dictionary SailBoat::get_controls() const {
     godot::Dictionary d;
@@ -655,6 +692,7 @@ void SailBoat::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_step_time_us"), &SailBoat::get_step_time_us);
     ClassDB::bind_method(D_METHOD("get_sail_strips", "sail"), &SailBoat::get_sail_strips);
     ClassDB::bind_method(D_METHOD("get_sail_pose", "sail"), &SailBoat::get_sail_pose);
+    ClassDB::bind_method(D_METHOD("get_sheet_state", "sail"), &SailBoat::get_sheet_state);
 
     const godot::StringName cls = get_class_static();
     ClassDB::bind_static_method(cls, D_METHOD("core_to_godot_point", "x", "y", "z"),
@@ -667,6 +705,11 @@ void SailBoat::_bind_methods() {
                                 &SailBoat::core_to_godot_basis);
     ClassDB::bind_static_method(cls, D_METHOD("hull_to_local_basis"),
                                 &SailBoat::hull_to_local_basis);
+    ClassDB::bind_static_method(cls, D_METHOD("mast_bend_for_backstay", "backstay"),
+                                &SailBoat::mast_bend_for_backstay);
+    ClassDB::bind_static_method(cls, D_METHOD("forestay_sag_for_backstay", "backstay"),
+                                &SailBoat::forestay_sag_for_backstay);
+    ClassDB::bind_static_method(cls, D_METHOD("rig_bow", "s"), &SailBoat::rig_bow);
 
     ClassDB::bind_method(D_METHOD("set_gust_strength_kn", "knots"),
                          &SailBoat::set_gust_strength_kn);

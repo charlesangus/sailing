@@ -25,6 +25,7 @@
 #include <sail/windage.hpp>
 
 #include "frames.hpp"
+#include "rig_bend.hpp"
 #include "sail_boat.hpp"
 
 namespace sailgd {
@@ -80,6 +81,13 @@ std::optional<sailvis::Capsule> mast_capsule(const sail::WindageParams& windage)
     return c;
 }
 
+std::optional<std::array<sail::Vec3, 2>> forestay(const sail::WindageParams& windage) {
+    for (const sail::WindageWire& w : windage.wires) {
+        if (w.name == "forestay") return std::array<sail::Vec3, 2>{w.a, w.b};
+    }
+    return std::nullopt;
+}
+
 // CPU time of the calling thread rather than wall time, so that a sail's own cost reads the same
 // on a host busy with other work and is not inflated by waiting for the other sails.
 double thread_cpu_us() {
@@ -93,7 +101,6 @@ double wall_us() {
     return std::chrono::duration<double, std::micro>(clock::now().time_since_epoch()).count();
 }
 
-// The SailCloth nodes in the tree, in the order they entered it; touched on the main thread only.
 constexpr float kTelltaleWidth = 0.025f;
 // Lifts the ribbon root clear of the cloth so the two do not z-fight.
 constexpr float kTelltaleStandoff = 0.012f;
@@ -123,6 +130,7 @@ std::uint32_t nearest_particle(const std::vector<sailvis::SailUV>& uv, float u, 
     return best;
 }
 
+// The SailCloth nodes in the tree, in the order they entered it; touched on the main thread only.
 std::vector<SailCloth*>& live_cloths() {
     static std::vector<SailCloth*> cloths;
     return cloths;
@@ -164,6 +172,7 @@ std::unique_ptr<SailCloth::SailShape> SailCloth::make_shape(const sail::SailSpec
     shape->mesh = sailvis::build_sail_mesh(spec, mp);
     shape->reef = reef;
     shape->pins = sailvis::pin_set(shape->mesh, kind_);
+    shape->luff_pins = shape->mesh.luff.size();
     for (std::uint32_t p : shape->pins) {
         shape->pin_rest.push_back(to_d(shape->mesh.cloth.positions[p]));
     }
@@ -248,8 +257,8 @@ void SailCloth::build(const SailBoat& boat) {
         }
     }
 
-    mast_.reset();
-    if (kind_ == sailvis::SailKind::headsail) mast_ = mast_capsule(sim.windage().params());
+    mast_ = mast_capsule(sim.windage().params());
+    forestay_ = forestay(sim.windage().params());
 
     accumulator_ = 0.0;
     own_cost_.reset();
@@ -269,7 +278,11 @@ void SailCloth::start_cloth(SailShape& shape, const SailBoat& boat, double swing
     sailvis::ClothParams params;
     params.substep_hz = static_cast<float>(substep_hz_);
     shape.cloth = std::make_unique<sailvis::Cloth>(start, shape.pins, params);
-    if (mast_) shape.cloth->set_colliders({&*mast_, 1});
+    if (mast_ && kind_ == sailvis::SailKind::headsail) {
+        bend_mast_collider(boat.get_backstay());
+        shape.cloth->set_colliders(mast_collider_);
+    }
+    for (Telltale& t : shape.telltales) t.primed = false;
 
     const std::size_t n = start.positions.size();
     uvs_.resize(static_cast<int64_t>(n));
@@ -311,12 +324,52 @@ void SailCloth::choose_shape(const SailBoat& boat, double reef, double swing) {
 
 void SailCloth::place_pins(SailShape& shape, const SailBoat& boat, double reef, double swing) {
     const double scale = reef / shape.reef;
+    const double backstay = boat.get_backstay();
     const sail::SheetGeometry* g = boat.sail_geometry(index_);
     for (std::size_t k = 0; k < shape.pin_rest.size(); ++k) {
         const sail::Vec3 p = tack_ + scale * (shape.pin_rest[k] - tack_);
-        shape.pin_targets[k] = to_f(g ? g->rotated(p, swing) : p);
+        sail::Vec3 q = g ? g->rotated(p, swing) : p;
+        if (k < shape.luff_pins) q += luff_offset(q, backstay);
+        shape.pin_targets[k] = to_f(q);
     }
     shape.cloth->set_pins(shape.pin_targets);
+    if (mast_ && kind_ == sailvis::SailKind::headsail) {
+        bend_mast_collider(backstay);
+        shape.cloth->set_colliders(mast_collider_);
+    }
+}
+
+sail::Vec3 SailCloth::luff_offset(const sail::Vec3& p, double backstay) const {
+    if (kind_ == sailvis::SailKind::main) {
+        if (!mast_) return sail::Vec3::Zero();
+        const double s = (p.z() - mast_->a.z) / (mast_->b.z - mast_->a.z);
+        return sail::Vec3(rig_bend::mast_bend(backstay) * rig_bend::bow(s), 0.0, 0.0);
+    }
+    if (!forestay_) return sail::Vec3::Zero();
+    const sail::Vec3& deck = (*forestay_)[0];
+    const sail::Vec3 along = (*forestay_)[1] - deck;
+    const double length2 = along.squaredNorm();
+    if (!(length2 > 0.0)) return sail::Vec3::Zero();
+    sail::Vec3 aft = sail::Vec3(-along.z(), 0.0, along.x()).normalized();
+    if (aft.x() > 0.0) aft = -aft;
+    const double s = (p - deck).dot(along) / length2;
+    return aft * (rig_bend::forestay_sag(backstay) * rig_bend::bow(s));
+}
+
+void SailCloth::bend_mast_collider(double backstay) {
+    const sailvis::Capsule& straight = *mast_;
+    const float bend = static_cast<float>(rig_bend::mast_bend(backstay));
+    const auto at = [&](int i) {
+        const float s = static_cast<float>(i) / kMastSegments;
+        return straight.a + (straight.b - straight.a) * s +
+               sailvis::Vec3f{bend * static_cast<float>(rig_bend::bow(s)), 0.0f, 0.0f};
+    };
+    for (int i = 0; i < kMastSegments; ++i) {
+        sailvis::Capsule& c = mast_collider_[static_cast<std::size_t>(i)];
+        c.a = at(i);
+        c.b = at(i + 1);
+        c.radius = straight.radius;
+    }
 }
 
 void SailCloth::read_loads(const SailBoat& boat) {
@@ -480,6 +533,8 @@ void SailCloth::step_telltales() {
         sailvis::RibbonFrame f = sailvis::make_ribbon_frame(
             x[t.root], x[t.ahead] - x[t.behind], up, surface, t.side);
         f.root += f.normal * kTelltaleStandoff;
+        t.normal = f.normal;
+        t.span = f.span;
         if (!t.primed) {
             sailvis::reset_ribbon(t.ribbon, f, t.length);
             t.primed = true;
@@ -507,16 +562,15 @@ void SailCloth::write_telltales() {
             const sailvis::Vec3f a = t.ribbon.x[i > 0 ? idx - 1 : idx];
             const sailvis::Vec3f b = t.ribbon.x[i < points - 1 ? idx + 1 : idx];
             const sailvis::Vec3f dir = b - a;
-            sailvis::Vec3f wide = sailvis::cross(dir, {0.0f, t.side, 0.0f});
+            sailvis::Vec3f wide = sailvis::cross(dir, t.normal);
             const float len = sailvis::length(wide);
-            wide = len > 1e-6f ? wide * (0.5f * kTelltaleWidth / len)
-                               : sailvis::Vec3f{0.0f, 0.0f, 0.5f * kTelltaleWidth};
+            wide = len > 1e-6f ? wide * (0.5f * kTelltaleWidth / len) : t.span * (0.5f * kTelltaleWidth);
             const sailvis::Vec3f p = t.ribbon.x[idx];
             v[base + 2 * i] = to_godot(p - wide);
             v[base + 2 * i + 1] = to_godot(p + wide);
             const sailvis::Vec3f nn = sailvis::cross(dir, wide);
             const float nl = sailvis::length(nn);
-            const godot::Vector3 normal = nl > 1e-9f ? to_godot(nn * (1.0f / nl)) : godot::Vector3(0, t.side, 0);
+            const godot::Vector3 normal = nl > 1e-9f ? to_godot(nn * (1.0f / nl)) : to_godot(t.normal);
             nr[base + 2 * i] = normal;
             nr[base + 2 * i + 1] = normal;
         }
@@ -592,7 +646,8 @@ void SailCloth::_process(double delta) {
     const SailBoat* boat = find_boat();
     std::vector<SailCloth*> group;
     for (SailCloth* c : live_cloths()) {
-        if (c == this || (c->is_processing() && c->group_frame_ != frame && c->find_boat() == boat)) {
+        if (c == this || (c->is_inside_tree() && c->is_processing() && c->can_process() &&
+                          c->group_frame_ != frame && c->find_boat() == boat)) {
             c->group_frame_ = frame;
             group.push_back(c);
         }
@@ -696,6 +751,9 @@ void SailCloth::finish() {
 
 void SailCloth::advance_cloths(const std::vector<SailCloth*>& cloths, double delta) {
     const double start = wall_us();
+    // Marks a manual advance too, so _process does not step the same cloths again this frame.
+    const std::uint64_t frame = godot::Engine::get_singleton()->get_process_frames();
+    for (SailCloth* c : cloths) c->group_frame_ = frame;
     std::vector<SailCloth*> stepping;
     for (SailCloth* c : cloths) {
         c->prepare(delta);
@@ -820,6 +878,21 @@ godot::PackedInt32Array SailCloth::get_telltale_states() const {
     return out;
 }
 
+double SailCloth::get_min_mast_clearance() const {
+    if (!mast_ || kind_ != sailvis::SailKind::headsail || !active_ || !active_->cloth) {
+        return std::numeric_limits<double>::infinity();
+    }
+    float best = std::numeric_limits<float>::max();
+    for (const sailvis::Vec3f& x : active_->cloth->positions()) {
+        for (const sailvis::Capsule& c : mast_collider_) {
+            const sailvis::Vec3f axis = c.b - c.a;
+            const float t = std::clamp(sailvis::dot(x - c.a, axis) / sailvis::dot(axis, axis), 0.0f, 1.0f);
+            best = std::min(best, sailvis::length(x - (c.a + axis * t)) - c.radius);
+        }
+    }
+    return best;
+}
+
 godot::Vector3 SailCloth::get_clew_global() const {
     if (!active_ || !active_->cloth || !is_inside_tree()) return godot::Vector3();
     return to_global(to_godot(active_->cloth->positions()[active_->mesh.clew]));
@@ -861,6 +934,7 @@ void SailCloth::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_strip_loads"), &SailCloth::get_strip_loads);
     ClassDB::bind_method(D_METHOD("get_telltale_states"), &SailCloth::get_telltale_states);
     ClassDB::bind_method(D_METHOD("get_clew_global"), &SailCloth::get_clew_global);
+    ClassDB::bind_method(D_METHOD("get_min_mast_clearance"), &SailCloth::get_min_mast_clearance);
     ClassDB::bind_static_method("SailCloth", D_METHOD("is_release_build"),
                                 &SailCloth::is_release_build);
 

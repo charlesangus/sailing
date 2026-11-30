@@ -73,6 +73,14 @@ func build() -> bool:
 	if hull_objects.is_empty() or not foil_objects.has("keel") or not foil_objects.has("rudder"):
 		return _fail("the boat meshes could not be read from " + boat_dir)
 
+	main_sail = get_node_or_null("MainCloth") as SailCloth
+	jib_sail = get_node_or_null("JibCloth") as SailCloth
+	if main_sail == null or jib_sail == null:
+		return _fail("BoatVisual needs SailCloth children MainCloth and JibCloth")
+	for sail in [main_sail, jib_sail]:
+		if not (sail.material_override is ShaderMaterial):
+			return _fail("SailCloth %s needs a ShaderMaterial material_override" % sail.name)
+
 	# Rig and sail positions are in the provisional frame, which the dossier maps to the hull frame.
 	var shift := Vector3(float(hydro["transform"]["stem_x_in_body"]), 0.0,
 			float(hydro["transform"]["flotation_z_in_body"]))
@@ -129,10 +137,6 @@ func build() -> bool:
 	var boom_mesh := _cylinder_node("BoomSpar", Vector3.ZERO, boom_vector, BOOM_RADIUS, grey)
 	boom.add_child(boom_mesh)
 
-	main_sail = get_node_or_null("MainCloth") as SailCloth
-	jib_sail = get_node_or_null("JibCloth") as SailCloth
-	if main_sail == null or jib_sail == null:
-		return _fail("BoatVisual needs SailCloth children MainCloth and JibCloth")
 	_main_material = _sail_material(main_sail)
 	_jib_material = _sail_material(jib_sail)
 	return true
