@@ -1,9 +1,13 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <godot_cpp/classes/node3d.hpp>
+#include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/basis.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
@@ -13,6 +17,7 @@
 #include <sail/boat_sim.hpp>
 #include <sail/controls.hpp>
 #include <sail/gusts.hpp>
+#include <sail/sheets.hpp>
 
 namespace sailgd {
 
@@ -93,6 +98,27 @@ public:
     // Wall time per fixed step in microseconds, the mean over the last full second of stepping.
     double get_step_time_us() const { return step_time_us_; }
 
+    // The sail named `sail`, from the latest evaluation. get_sail_strips gives one Dictionary per
+    // spanwise strip, foot to head: its angle of attack, coefficients, apparent wind in the
+    // mast-normal plane, luff, stall, backed and flutter state. get_sail_pose gives its swing about
+    // the luff from where sails.json places it (0 for a sail no sheet trims), its SailTrim::reef,
+    // and its tack, head and clew swung and reefed, in this node's local frame. Both are empty
+    // with no boat or no such sail.
+    godot::Array get_sail_strips(const godot::String& sail) const;
+    godot::Dictionary get_sail_pose(const godot::String& sail) const;
+
+    // Not bound; for the extension's visual nodes, which only read. sim_generation() changes
+    // whenever a new BoatSim is loaded, so a reader can tell that what it built from sim() is stale.
+    const sail::BoatSim* sim() const { return boat_.get(); }
+    std::uint64_t sim_generation() const { return generation_; }
+    // The current fixed-step state, or null before the simulation has started.
+    const sail::State* sim_state() const;
+    std::optional<std::size_t> sail_index(const godot::String& name) const;
+    // rad about the sail's luff from its sails.json placement, positive taking the clew to port.
+    double sail_swing(std::size_t index) const;
+    // The geometry the sheet controller swings a sheeted sail with; null for any other sail.
+    const sail::SheetGeometry* sail_geometry(std::size_t index) const;
+
     // The frame maps of frames.hpp for scripts, so no script converts frames by hand. Core
     // points travel in a Vector3 holding core (x, y, z); compass_dir is the horizontal Godot unit
     // vector towards a compass bearing; the bases map core world and hull-frame vectors.
@@ -133,6 +159,10 @@ private:
     bool crew_auto_jib_ = true;
     std::optional<std::size_t> main_index_;
     std::optional<std::size_t> jib_index_;
+    std::uint64_t generation_ = 0;
+    std::optional<std::size_t> sheeted_main_;
+    std::optional<std::size_t> sheeted_jib_;
+    std::vector<std::optional<sail::SheetGeometry>> geometries_;
     godot::String last_error_;
     double step_time_us_ = 0.0;
     mutable godot::Dictionary state_;

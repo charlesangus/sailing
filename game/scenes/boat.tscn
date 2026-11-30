@@ -15,3 +15,9 @@ boat_path = NodePath("..")
 
 [node name="Visual" type="Node3D" parent="."]
 script = ExtResource("2_visual")
+
+[node name="MainCloth" type="SailCloth" parent="Visual"]
+sail = "main"
+
+[node name="JibCloth" type="SailCloth" parent="Visual"]
+sail = "jib"

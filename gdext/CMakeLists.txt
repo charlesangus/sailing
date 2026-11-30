@@ -8,11 +8,13 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/extern/godot-cpp ${CMAKE_BINARY_DIR}/exte
 add_library(sailgd SHARED
     src/register_types.cpp
     src/sail_boat.cpp
+    src/sail_cloth.cpp
     src/sail_sim.cpp
 )
-target_link_libraries(sailgd PRIVATE sail::core godot::cpp)
+target_link_libraries(sailgd PRIVATE sail::core sail::vis godot::cpp)
 target_compile_features(sailgd PRIVATE cxx_std_20)
 sail_enable_warnings(sailgd)
+sail_optimise_debug(sailgd)
 
 get_target_property(_sail_godotcpp_suffix godot-cpp GODOTCPP_SUFFIX)
 set_target_properties(sailgd PROPERTIES

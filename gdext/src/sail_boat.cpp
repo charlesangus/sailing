@@ -114,6 +114,9 @@ void SailBoat::load() {
     last_error_ = godot::String();
     main_index_.reset();
     jib_index_.reset();
+    sheeted_main_.reset();
+    sheeted_jib_.reset();
+    geometries_.clear();
     if (boat_dir_.is_empty()) return;
 
     const godot::String global = globalize(boat_dir_);
@@ -134,8 +137,98 @@ void SailBoat::load() {
             if (specs[i].name == "main") main_index_ = i;
             if (specs[i].name == "jib") jib_index_ = i;
         }
+        geometries_.resize(specs.size());
+        const sail::SheetParams& sheets = boat_->sheets().params();
+        const auto add_geometry = [&](const sail::SheetedSailParams& p) {
+            const std::size_t i = boat_->sails().index(p.sail);
+            geometries_[i].emplace(p.tack, p.head, p.clew, p.sheet_point);
+            return i;
+        };
+        sheeted_main_ = add_geometry(sheets.main);
+        sheeted_jib_ = add_geometry(sheets.jib);
+        ++generation_;
     });
     if (boat_) restart_in_place();
+}
+
+std::optional<std::size_t> SailBoat::sail_index(const godot::String& name) const {
+    if (!boat_) return std::nullopt;
+    const godot::CharString utf8 = name.utf8();
+    const std::string wanted(utf8.get_data());
+    const auto& specs = boat_->sails().params().sails;
+    for (std::size_t i = 0; i < specs.size(); ++i) {
+        if (specs[i].name == wanted) return i;
+    }
+    return std::nullopt;
+}
+
+const sail::State* SailBoat::sim_state() const {
+    return boat_ && boat_->started() ? &boat_->simulation().state() : nullptr;
+}
+
+const sail::SheetGeometry* SailBoat::sail_geometry(std::size_t index) const {
+    if (!boat_ || index >= geometries_.size() || !geometries_[index]) return nullptr;
+    return &*geometries_[index];
+}
+
+double SailBoat::sail_swing(std::size_t index) const {
+    const sail::SheetGeometry* g = sail_geometry(index);
+    if (!g) return 0.0;
+    const sail::SheetController& sheets = boat_->sheets();
+    const sail::SheetedSailState& st = index == sheeted_main_ ? sheets.main() : sheets.jib();
+    return g->signed_swing_for_chord_angle(st.angle);
+}
+
+godot::Array SailBoat::get_sail_strips(const godot::String& sail) const {
+    godot::Array out;
+    const std::optional<std::size_t> i = sail_index(sail);
+    if (!i) return out;
+    const auto& sails = boat_->sails().last_result().sails;
+    if (*i >= sails.size()) return out;
+    for (const sail::SailStrip& strip : sails[*i].strips) {
+        godot::Dictionary d;
+        d["area_share"] = strip.area_share;
+        d["aoa_deg"] = to_deg(strip.aoa);
+        d["cl"] = strip.cl;
+        d["cd"] = strip.cd;
+        d["aws_sail_mps"] = strip.wind.aws_sail;
+        d["awa_sail_deg"] = to_deg(strip.wind.awa_sail);
+        d["luffing"] = strip.luffing;
+        d["stalled"] = strip.stalled;
+        d["backed"] = strip.backed;
+        d["flutter"] = strip.flutter;
+        d["flutter_phase"] = strip.flutter_phase;
+        out.push_back(d);
+    }
+    return out;
+}
+
+godot::Dictionary SailBoat::get_sail_pose(const godot::String& sail) const {
+    godot::Dictionary d;
+    const std::optional<std::size_t> i = sail_index(sail);
+    if (!i) return d;
+    try {
+        const sail::SailSpec& spec = boat_->sails().params().sails.at(*i);
+        const double swing = sail_swing(*i);
+        const double reef = boat_->sails().trim(*i).reef;
+        const sail::SheetGeometry* g = sail_geometry(*i);
+        const sail::Vec3 cg = boat_->mass_model().cg();
+        const auto place = [&](const sail::Vec3& corner) {
+            const sail::Vec3 reefed = spec.tack + reef * (corner - spec.tack);
+            const sail::Vec3 swung = g ? g->rotated(reefed, swing) : reefed;
+            return frames::body_to_local(swung - cg);
+        };
+        d["sheeted"] = g != nullptr;
+        d["swing_deg"] = to_deg(swing);
+        d["reef"] = reef;
+        d["tack_local"] = place(spec.tack);
+        d["head_local"] = place(spec.head);
+        d["clew_local"] = place(spec.clew);
+    } catch (const std::exception& e) {
+        godot::UtilityFunctions::push_error("SailBoat get_sail_pose: ", to_godot(e.what()));
+        d.clear();
+    }
+    return d;
 }
 
 void SailBoat::restart_in_place() {
@@ -560,6 +653,8 @@ void SailBoat::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_last_error"), &SailBoat::get_last_error);
     ClassDB::bind_method(D_METHOD("get_state"), &SailBoat::get_state);
     ClassDB::bind_method(D_METHOD("get_step_time_us"), &SailBoat::get_step_time_us);
+    ClassDB::bind_method(D_METHOD("get_sail_strips", "sail"), &SailBoat::get_sail_strips);
+    ClassDB::bind_method(D_METHOD("get_sail_pose", "sail"), &SailBoat::get_sail_pose);
 
     const godot::StringName cls = get_class_static();
     ClassDB::bind_static_method(cls, D_METHOD("core_to_godot_point", "x", "y", "z"),

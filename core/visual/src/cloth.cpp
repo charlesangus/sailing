@@ -1,6 +1,7 @@
 #include "sailvis/cloth.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -36,31 +37,60 @@ float dihedral(Vec3f p1, Vec3f p2, Vec3f p3, Vec3f p4) {
 }
 
 // Within 1e-5 rad of std::atan2 and several times cheaper; the bend solve calls it once per
-// interior edge per substep, which makes it the hottest transcendental in the step.
-float fast_atan2(float y, float x) {
+// interior edge per substep, which makes it the hottest transcendental in the step. Selects rather
+// than branches, so a batch of calls vectorises.
+inline float fast_atan2(float y, float x) {
     constexpr float pi = std::numbers::pi_v<float>;
     const float ax = std::abs(x);
     const float ay = std::abs(y);
     const float hi = std::max(ax, ay);
-    if (hi == 0.0f) return 0.0f;
-    const float a = std::min(ax, ay) / hi;
+    const float a = std::min(ax, ay) / (hi > 0.0f ? hi : 1.0f);
     const float s = a * a;
     float r = ((((-0.0117212f * s + 0.05265332f) * s - 0.11643287f) * s + 0.19354346f) * s -
                0.33262347f) * s + 0.99997726f;
     r *= a;
-    if (ay > ax) r = 0.5f * pi - r;
-    if (x < 0.0f) r = pi - r;
+    r = ay > ax ? 0.5f * pi - r : r;
+    r = x < 0.0f ? pi - r : r;
     return y < 0.0f ? -r : r;
 }
 
-float wrap_angle(float a) {
+// For a difference of two angles in [-pi, pi], which one turn always brings back into range.
+inline float wrap_angle(float a) {
     constexpr float pi = std::numbers::pi_v<float>;
-    while (a > pi) a -= 2.0f * pi;
-    while (a < -pi) a += 2.0f * pi;
-    return a;
+    a = a > pi ? a - 2.0f * pi : a;
+    return a < -pi ? a + 2.0f * pi : a;
 }
 
 bool finite(Vec3f a) { return std::isfinite(a.x) && std::isfinite(a.y) && std::isfinite(a.z); }
+
+// Reorders constraints into greedy colour classes, no two in a class sharing a particle. In mesh
+// order neighbouring constraints share particles, so each one's solve waits on the stores of the
+// one before; within a class they are independent and the CPU overlaps them.
+template <typename Constraint, typename Particles>
+std::vector<std::size_t> colour_order(std::vector<Constraint>& constraints, std::size_t particles,
+                                      Particles of) {
+    std::vector<std::uint64_t> used(particles, 0);
+    std::vector<std::pair<int, std::size_t>> order(constraints.size());
+    for (std::size_t c = 0; c < constraints.size(); ++c) {
+        std::uint64_t taken = 0;
+        for (std::uint32_t p : of(constraints[c])) taken |= used[p];
+        const int colour = taken == ~std::uint64_t{0} ? 63 : std::countr_one(taken);
+        for (std::uint32_t p : of(constraints[c])) used[p] |= std::uint64_t{1} << colour;
+        order[c] = {colour, c};
+    }
+    std::stable_sort(order.begin(), order.end(),
+                     [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<Constraint> sorted;
+    std::vector<std::size_t> ends;
+    sorted.reserve(constraints.size());
+    for (std::size_t k = 0; k < order.size(); ++k) {
+        if (k > 0 && order[k].first != order[k - 1].first) ends.push_back(k);
+        sorted.push_back(constraints[order[k].second]);
+    }
+    if (!order.empty()) ends.push_back(order.size());
+    constraints = std::move(sorted);
+    return ends;
+}
 
 }  // namespace
 
@@ -127,6 +157,8 @@ Cloth::Cloth(const ClothMesh& mesh, std::span<const std::uint32_t> pinned,
         }
         k = end;
     }
+    colour_order(edges_, n, [](const Edge& e) { return std::array{e.i, e.j}; });
+    colour_order(bends_, n, [](const Bend& b) { return std::array{b.x1, b.x2, b.x3, b.x4}; });
 }
 
 void Cloth::set_pins(std::span<const Vec3f> targets) {
@@ -271,7 +303,6 @@ void Cloth::solve_bends(float alpha) {
         const float w2 = w_[b.x2];
         const float w3 = w_[b.x3];
         const float w4 = w_[b.x4];
-        if (w1 + w2 + w3 + w4 == 0.0f) continue;
         const Vec3f p1 = x_[b.x1];
         const Vec3f p2 = x_[b.x2];
         const Vec3f p3 = x_[b.x3];
@@ -284,24 +315,29 @@ void Cloth::solve_bends(float alpha) {
         const float n1l2 = dot(n1, n1);
         const float n2l2 = dot(n2, n2);
         // Sliver triangles give near-infinite gradients, so they are left to the edge constraints.
-        if (el2 < kTiny || n1l2 < kTiny * el2 || n2l2 < kTiny * el2) continue;
-        const float el = std::sqrt(el2);
+        // The test zeroes lambda rather than branching: slivers are rare, and a branch here would
+        // stall the overlap of neighbouring constraints, which colouring keeps independent.
+        const bool ok = (el2 >= kTiny) & (n1l2 >= kTiny * el2) & (n2l2 >= kTiny * el2);
+        const float inv_n1 = 1.0f / (ok ? n1l2 : 1.0f);
+        const float inv_n2 = 1.0f / (ok ? n2l2 : 1.0f);
+        const float el = std::sqrt(ok ? el2 : 1.0f);
         const float inv_el = 1.0f / el;
 
         const float theta = fast_atan2(dot(cross(n1, n2), e) * inv_el, dot(n1, n2));
         const float c = wrap_angle(theta - b.rest);
 
-        const Vec3f m1 = n1 * (1.0f / n1l2);
-        const Vec3f m2 = n2 * (1.0f / n2l2);
+        const Vec3f m1 = n1 * inv_n1;
+        const Vec3f m2 = n2 * inv_n2;
         const Vec3f g1 = m1 * (-el);
         const Vec3f g2 = m2 * (-el);
         const Vec3f g3 = (m1 * dot(p1 - p4, e) + m2 * dot(p2 - p4, e)) * (-inv_el);
         const Vec3f g4 = (m1 * dot(p1 - p3, e) + m2 * dot(p2 - p3, e)) * inv_el;
-
-        const float denom = w1 * dot(g1, g1) + w2 * dot(g2, g2) + w3 * dot(g3, g3) +
-                            w4 * dot(g4, g4) + alpha;
-        if (denom < kTiny) continue;
-        const float lambda = -c / denom;
+        // |g1|^2 and |g2|^2 reduce to el2 / |n|^2.
+        const float denom =
+            el2 * (w1 * inv_n1 + w2 * inv_n2) + w3 * dot(g3, g3) + w4 * dot(g4, g4) + alpha;
+        const bool solve = ok & (denom >= kTiny);
+        const float quotient = -c / (solve ? denom : 1.0f);
+        const float lambda = solve ? quotient : 0.0f;
         x_[b.x1] += g1 * (lambda * w1);
         x_[b.x2] += g2 * (lambda * w2);
         x_[b.x3] += g3 * (lambda * w3);

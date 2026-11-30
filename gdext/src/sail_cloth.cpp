@@ -1,0 +1,520 @@
+#include "sail_cloth.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <stdexcept>
+#include <string>
+
+#include <time.h>
+
+#include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/transform3d.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
+
+#include <sail/windage.hpp>
+
+#include "frames.hpp"
+#include "sail_boat.hpp"
+
+namespace sailgd {
+
+namespace {
+
+constexpr double kGravity = 9.81;
+// The chordwise shape's softening at the luff, as a fraction of the chord: without it the flat
+// plate's inverse-square-root peak would put most of the load on the first row of triangles.
+constexpr float kLuffSoftening = 0.05f;
+constexpr double kReefMatch = 1e-4;
+
+sailvis::Vec3f to_f(const sail::Vec3& p) {
+    return {static_cast<float>(p.x()), static_cast<float>(p.y()), static_cast<float>(p.z())};
+}
+
+sail::Vec3 to_d(const sailvis::Vec3f& p) { return sail::Vec3(p.x, p.y, p.z); }
+
+godot::Vector3 to_godot(const sailvis::Vec3f& p) {
+    return godot::Vector3(static_cast<godot::real_t>(p.x), static_cast<godot::real_t>(p.y),
+                          static_cast<godot::real_t>(p.z));
+}
+
+// The mast as the capsule through the dossier's mast windage strips, which are equal-height boxes
+// on the mast axis; none with fewer than two, whose spacing would be unknown.
+std::optional<sailvis::Capsule> mast_capsule(const sail::WindageParams& windage) {
+    std::vector<const sail::WindageBox*> strips;
+    for (const sail::WindageBox& b : windage.boxes) {
+        if (b.group == sail::WindageGroup::mast) strips.push_back(&b);
+    }
+    if (strips.size() < 2) return std::nullopt;
+    std::sort(strips.begin(), strips.end(), [](const sail::WindageBox* a, const sail::WindageBox* b) {
+        return a->centre.z() < b->centre.z();
+    });
+    const sail::Vec3 low = strips.front()->centre;
+    const sail::Vec3 high = strips.back()->centre;
+    const double spacing = (high.z() - low.z()) / static_cast<double>(strips.size() - 1);
+    if (!(spacing > 0.0)) return std::nullopt;
+    const sail::Vec3& area = strips.front()->area;
+    const double half = 0.5 * spacing;
+    sailvis::Capsule c;
+    c.a = to_f(low - sail::Vec3(0.0, 0.0, half));
+    c.b = to_f(high + sail::Vec3(0.0, 0.0, half));
+    c.radius = static_cast<float>(0.5 * std::max(area.x(), area.y()) / spacing);
+    return c;
+}
+
+// CPU time of the calling thread rather than wall time, so that the cost reads the same on a host
+// busy with other work; the cloth runs on the main thread, where the two agree when it is idle.
+double thread_cpu_us() {
+    timespec t{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return static_cast<double>(t.tv_sec) * 1e6 + static_cast<double>(t.tv_nsec) * 1e-3;
+}
+
+}  // namespace
+
+SailCloth::SailCloth() { array_mesh_.instantiate(); }
+
+SailCloth::~SailCloth() = default;
+
+void SailCloth::fail(const char* what, const char* detail) {
+    active_ = nullptr;
+    full_.reset();
+    reefed_.reset();
+    built_ = false;
+    failed_ = true;
+    if (const SailBoat* boat = find_boat()) failed_generation_ = boat->sim_generation();
+    last_error_ = godot::String("SailCloth ") + what + ": " + godot::String::utf8(detail);
+    godot::UtilityFunctions::push_error(last_error_);
+}
+
+SailBoat* SailCloth::find_boat() const {
+    if (!boat_path_.is_empty()) {
+        return godot::Object::cast_to<SailBoat>(get_node_or_null(boat_path_));
+    }
+    for (godot::Node* n = get_parent(); n != nullptr; n = n->get_parent()) {
+        if (SailBoat* boat = godot::Object::cast_to<SailBoat>(n)) return boat;
+    }
+    return nullptr;
+}
+
+std::unique_ptr<SailCloth::SailShape> SailCloth::make_shape(const sail::SailSpec& spec,
+                                                            double reef) const {
+    auto shape = std::make_unique<SailShape>();
+    sailvis::SailMeshParams mp;
+    mp.target_particles = target_particles_;
+    mp.reef = reef;
+    shape->mesh = sailvis::build_sail_mesh(spec, mp);
+    shape->reef = reef;
+    shape->pins = sailvis::pin_set(shape->mesh, kind_);
+    for (std::uint32_t p : shape->pins) {
+        shape->pin_rest.push_back(to_d(shape->mesh.cloth.positions[p]));
+    }
+    shape->pin_targets.resize(shape->pins.size());
+
+    const auto& pos = shape->mesh.cloth.positions;
+    const auto& uv = shape->mesh.uv;
+    const std::size_t nt = shape->mesh.cloth.triangles.size();
+    shape->chord_weight.resize(nt);
+    shape->span.resize(nt);
+    shape->pressure.resize(nt);
+    double weighted = 0.0;
+    double total = 0.0;
+    constexpr float strips = static_cast<float>(sail::kSailStrips);
+    for (std::size_t t = 0; t < nt; ++t) {
+        const auto& tri = shape->mesh.cloth.triangles[t];
+        const float u = (uv[tri[0]].u + uv[tri[1]].u + uv[tri[2]].u) / 3.0f;
+        const float v = (uv[tri[0]].v + uv[tri[1]].v + uv[tri[2]].v) / 3.0f;
+        const float area =
+            0.5f * sailvis::length(sailvis::cross(pos[tri[1]] - pos[tri[0]], pos[tri[2]] - pos[tri[0]]));
+        const float w = std::sqrt(std::max(0.0f, 1.0f - u) / (u + kLuffSoftening));
+        shape->chord_weight[t] = w;
+        // In units of strips with strip k's centre at k, clamped so the end strips hold outside.
+        shape->span[t] = std::clamp(v * strips - 0.5f, 0.0f, strips - 1.0f);
+        weighted += static_cast<double>(area) * w;
+        total += area;
+    }
+    if (!(weighted > 0.0)) throw std::runtime_error("sail mesh has no area");
+    const float norm = static_cast<float>(total / weighted);
+    for (float& w : shape->chord_weight) w *= norm;
+    return shape;
+}
+
+void SailCloth::build(const SailBoat& boat) {
+    active_ = nullptr;
+    full_.reset();
+    reefed_.reset();
+    built_ = false;
+    const sail::BoatSim& sim = *boat.sim();
+    const std::optional<std::size_t> index = boat.sail_index(sail_);
+    if (!index) {
+        const godot::CharString name = sail_.utf8();
+        throw std::runtime_error(std::string("the boat has no sail named '") + name.get_data() + "'");
+    }
+    index_ = *index;
+    const sail::SailSpec& spec = sim.sails().params().sails.at(index_);
+    kind_ = spec.coefficients->params().role == sail::SailRole::main ? sailvis::SailKind::main
+                                                                     : sailvis::SailKind::headsail;
+    tack_ = spec.tack;
+    full_ = make_shape(spec, 1.0);
+
+    const sail::SheetParams& sheets = sim.sheets().params();
+    for (const sail::SheetedSailParams* p : {&sheets.main, &sheets.jib}) {
+        if (p->sail == spec.name && p->reefed_area_fraction < 1.0) {
+            reefed_ = make_shape(spec, std::sqrt(p->reefed_area_fraction));
+        }
+    }
+
+    mast_.reset();
+    if (kind_ == sailvis::SailKind::headsail) mast_ = mast_capsule(sim.windage().params());
+
+    accumulator_ = 0.0;
+    cost_count_ = 0;
+    cost_next_ = 0;
+    built_generation_ = boat.sim_generation();
+    built_ = true;
+    failed_ = false;
+    last_error_ = godot::String();
+    set_mesh(array_mesh_);
+}
+
+void SailCloth::start_cloth(SailShape& shape, const SailBoat& boat, double swing) {
+    sailvis::ClothMesh start = shape.mesh.cloth;
+    if (const sail::SheetGeometry* g = boat.sail_geometry(index_)) {
+        for (sailvis::Vec3f& p : start.positions) p = to_f(g->rotated(to_d(p), swing));
+    }
+    shape.cloth = std::make_unique<sailvis::Cloth>(start, shape.pins);
+    if (mast_) shape.cloth->set_colliders({&*mast_, 1});
+
+    const std::size_t n = start.positions.size();
+    uvs_.resize(static_cast<int64_t>(n));
+    godot::Vector2* uv = uvs_.ptrw();
+    for (std::size_t i = 0; i < n; ++i) {
+        uv[i] = godot::Vector2(shape.mesh.uv[i].u, shape.mesh.uv[i].v);
+    }
+    // Godot's front faces are clockwise and the mesh's counter-clockwise, so two vertices swap
+    // to keep the port face, the one the normals point out of, the front.
+    const auto& tris = shape.mesh.cloth.triangles;
+    indices_.resize(static_cast<int64_t>(tris.size() * 3));
+    int32_t* idx = indices_.ptrw();
+    for (std::size_t t = 0; t < tris.size(); ++t) {
+        idx[3 * t] = static_cast<int32_t>(tris[t][0]);
+        idx[3 * t + 1] = static_cast<int32_t>(tris[t][2]);
+        idx[3 * t + 2] = static_cast<int32_t>(tris[t][1]);
+    }
+    vertices_.resize(static_cast<int64_t>(n));
+    normals_.resize(static_cast<int64_t>(n));
+    active_ = &shape;
+}
+
+void SailCloth::choose_shape(const SailBoat& boat, double reef, double swing) {
+    if (active_ == nullptr) {
+        SailShape* pick = full_.get();
+        if (reefed_ && std::abs(reef - reefed_->reef) < std::abs(reef - full_->reef)) {
+            pick = reefed_.get();
+        }
+        start_cloth(*pick, boat, swing);
+        return;
+    }
+    SailShape* other = active_ == full_.get() ? reefed_.get() : full_.get();
+    if (other && std::abs(reef - other->reef) < kReefMatch) {
+        active_->cloth.reset();
+        start_cloth(*other, boat, swing);
+    }
+}
+
+void SailCloth::place_pins(SailShape& shape, const SailBoat& boat, double reef, double swing) {
+    const double scale = reef / shape.reef;
+    const sail::SheetGeometry* g = boat.sail_geometry(index_);
+    for (std::size_t k = 0; k < shape.pin_rest.size(); ++k) {
+        const sail::Vec3 p = tack_ + scale * (shape.pin_rest[k] - tack_);
+        shape.pin_targets[k] = to_f(g ? g->rotated(p, swing) : p);
+    }
+    shape.cloth->set_pins(shape.pin_targets);
+}
+
+void SailCloth::read_loads(const SailBoat& boat) {
+    const sail::SailSet& sails = boat.sim()->sails();
+    const auto& states = sails.last_result().sails;
+    if (index_ >= states.size()) {
+        loads_ = {};
+        return;
+    }
+    const double rho = sails.params().air_density;
+    const auto& strips = states[index_].strips;
+    for (std::size_t k = 0; k < strips.size(); ++k) {
+        const sail::SailStrip& s = strips[k];
+        const double q = 0.5 * rho * s.wind.aws_sail * s.wind.aws_sail;
+        const double cn = s.cl * std::cos(s.aoa) + s.cd * std::sin(s.aoa);
+        const double p = pressure_scale_ * q * cn;
+        loads_[k].pascals = std::isfinite(p) ? p : 0.0;
+        loads_[k].luffing = s.luffing;
+        loads_[k].backed = s.backed;
+        loads_[k].flutter = s.flutter;
+        loads_[k].flutter_phase = s.flutter_phase;
+    }
+}
+
+void SailCloth::apply_pressure(SailShape& shape) {
+    const std::size_t last = sail::kSailStrips - 1;
+    for (std::size_t t = 0; t < shape.pressure.size(); ++t) {
+        const float s = shape.span[t];
+        const std::size_t k0 = std::min(static_cast<std::size_t>(s), last);
+        const std::size_t k1 = std::min(k0 + 1, last);
+        const double f = static_cast<double>(s) - static_cast<double>(k0);
+        const double p = loads_[k0].pascals + f * (loads_[k1].pascals - loads_[k0].pascals);
+        shape.pressure[t] = static_cast<float>(p) * shape.chord_weight[t];
+    }
+    shape.cloth->set_pressure(shape.pressure);
+}
+
+void SailCloth::step_once(const SailBoat& boat) {
+    const sail::BoatSim& sim = *boat.sim();
+    const double reef = sim.sails().trim(index_).reef;
+    const double swing = boat.sail_swing(index_);
+    choose_shape(boat, reef, swing);
+    read_loads(boat);
+    SailShape& shape = *active_;
+    place_pins(shape, boat, reef, swing);
+    apply_pressure(shape);
+    if (const sail::State* state = boat.sim_state()) {
+        const sail::Vec3 g = state->orientation.conjugate() * sail::Vec3(0.0, 0.0, -kGravity);
+        shape.cloth->params().gravity = to_f(g);
+    }
+    shape.cloth->step(static_cast<float>(1.0 / step_hz_));
+}
+
+void SailCloth::write_mesh() {
+    const sailvis::Cloth& cloth = *active_->cloth;
+    const auto x = cloth.positions();
+    const std::size_t n = x.size();
+    godot::Vector3* v = vertices_.ptrw();
+    godot::Vector3* nrm = normals_.ptrw();
+    for (std::size_t i = 0; i < n; ++i) {
+        v[i] = to_godot(x[i]);
+        nrm[i] = godot::Vector3();
+    }
+    for (const auto& t : cloth.triangles()) {
+        const sailvis::Vec3f a = x[t[0]];
+        const godot::Vector3 face = to_godot(sailvis::cross(x[t[1]] - a, x[t[2]] - a));
+        nrm[t[0]] += face;
+        nrm[t[1]] += face;
+        nrm[t[2]] += face;
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        const godot::real_t len = nrm[i].length();
+        nrm[i] = len > 0.0f ? nrm[i] / len : godot::Vector3(0.0f, 1.0f, 0.0f);
+    }
+    godot::Array arrays;
+    arrays.resize(godot::Mesh::ARRAY_MAX);
+    arrays[godot::Mesh::ARRAY_VERTEX] = vertices_;
+    arrays[godot::Mesh::ARRAY_NORMAL] = normals_;
+    arrays[godot::Mesh::ARRAY_TEX_UV] = uvs_;
+    arrays[godot::Mesh::ARRAY_INDEX] = indices_;
+    array_mesh_->clear_surfaces();
+    array_mesh_->add_surface_from_arrays(godot::Mesh::PRIMITIVE_TRIANGLES, arrays);
+}
+
+void SailCloth::place_node(const SailBoat& boat) {
+    if (!is_inside_tree() || !boat.is_inside_tree()) return;
+    const sail::Vec3 cg = boat.sim()->mass_model().cg();
+    const godot::Transform3D hull(frames::to_basis(frames::body_map()), frames::body_to_local(-cg));
+    set_global_transform(boat.get_global_transform() * hull);
+}
+
+void SailCloth::record_cost(double us) {
+    last_frame_cost_us_ = us;
+    costs_[cost_next_] = us;
+    cost_next_ = (cost_next_ + 1) % kCostWindow;
+    cost_count_ = std::min(cost_count_ + 1, kCostWindow);
+    double sum = 0.0;
+    for (int i = 0; i < cost_count_; ++i) sum += costs_[i];
+    frame_cost_us_ = sum / cost_count_;
+}
+
+void SailCloth::_ready() {
+    if (godot::Engine::get_singleton()->is_editor_hint()) return;
+    SailBoat* boat = find_boat();
+    if (!boat || !boat->sim()) return;
+    if (failed_ && failed_generation_ == boat->sim_generation()) return;
+    try {
+        ensure_built(*boat);
+        place_node(*boat);
+    } catch (const std::exception& e) {
+        fail("build", e.what());
+    } catch (...) {
+        fail("build", "unknown exception");
+    }
+}
+
+void SailCloth::_process(double delta) {
+    if (godot::Engine::get_singleton()->is_editor_hint()) return;
+    advance(delta);
+}
+
+void SailCloth::ensure_built(const SailBoat& boat) {
+    if (built_ && built_generation_ == boat.sim_generation()) return;
+    build(boat);
+    choose_shape(boat, boat.sim()->sails().trim(index_).reef, boat.sail_swing(index_));
+    write_mesh();
+}
+
+bool SailCloth::is_release_build() {
+#ifdef NDEBUG
+    return true;
+#else
+    return false;
+#endif
+}
+
+void SailCloth::advance(double delta) {
+    SailBoat* boat = find_boat();
+    if (!boat || !boat->sim() || !std::isfinite(delta) || delta < 0.0) return;
+    if (failed_ && failed_generation_ == boat->sim_generation()) return;
+
+    const double start = thread_cpu_us();
+    int steps = 0;
+    try {
+        ensure_built(*boat);
+        accumulator_ += delta;
+        const double h = 1.0 / step_hz_;
+        while (accumulator_ >= h && steps < max_steps_per_frame_) {
+            step_once(*boat);
+            accumulator_ -= h;
+            ++steps;
+        }
+        // A hitch longer than the cap is dropped rather than carried into later frames.
+        if (accumulator_ >= h) accumulator_ = 0.0;
+        if (steps > 0) write_mesh();
+        place_node(*boat);
+    } catch (const std::exception& e) {
+        fail("update", e.what());
+        return;
+    } catch (...) {
+        fail("update", "unknown exception");
+        return;
+    }
+    if (steps > 0) record_cost(thread_cpu_us() - start);
+}
+
+void SailCloth::set_boat_path(const godot::NodePath& path) {
+    boat_path_ = path;
+    built_ = false;
+    failed_ = false;
+}
+
+void SailCloth::set_sail(const godot::String& sail) {
+    sail_ = sail;
+    built_ = false;
+    failed_ = false;
+}
+
+void SailCloth::set_target_particles(int n) {
+    if (n < 16) {
+        godot::UtilityFunctions::push_error("SailCloth: target_particles must be at least 16");
+        return;
+    }
+    target_particles_ = n;
+    built_ = false;
+    failed_ = false;
+}
+
+void SailCloth::set_step_hz(double hz) {
+    if (!std::isfinite(hz) || hz <= 0.0) {
+        godot::UtilityFunctions::push_error("SailCloth: step_hz must be finite and > 0");
+        return;
+    }
+    step_hz_ = hz;
+}
+
+void SailCloth::set_max_steps_per_frame(int n) {
+    if (n < 1) {
+        godot::UtilityFunctions::push_error("SailCloth: max_steps_per_frame must be at least 1");
+        return;
+    }
+    max_steps_per_frame_ = n;
+}
+
+void SailCloth::set_pressure_scale(double s) {
+    if (!std::isfinite(s) || s < 0.0) {
+        godot::UtilityFunctions::push_error("SailCloth: pressure_scale must be finite and >= 0");
+        return;
+    }
+    pressure_scale_ = s;
+}
+
+int SailCloth::get_particle_count() const {
+    return active_ && active_->cloth ? static_cast<int>(active_->cloth->particle_count()) : 0;
+}
+
+godot::Array SailCloth::get_strip_loads() const {
+    godot::Array out;
+    if (!active_) return out;
+    for (const StripLoad& l : loads_) {
+        godot::Dictionary d;
+        d["pressure_pa"] = l.pascals;
+        d["luffing"] = l.luffing;
+        d["backed"] = l.backed;
+        d["flutter"] = l.flutter;
+        d["flutter_phase"] = l.flutter_phase;
+        out.push_back(d);
+    }
+    return out;
+}
+
+godot::Vector3 SailCloth::get_clew_global() const {
+    if (!active_ || !active_->cloth || !is_inside_tree()) return godot::Vector3();
+    return to_global(to_godot(active_->cloth->positions()[active_->mesh.clew]));
+}
+
+void SailCloth::_bind_methods() {
+    using godot::ClassDB;
+    using godot::D_METHOD;
+    using godot::PropertyInfo;
+
+    ClassDB::bind_method(D_METHOD("advance", "delta"), &SailCloth::advance);
+    ClassDB::bind_method(D_METHOD("set_boat_path", "path"), &SailCloth::set_boat_path);
+    ClassDB::bind_method(D_METHOD("get_boat_path"), &SailCloth::get_boat_path);
+    ClassDB::bind_method(D_METHOD("set_sail", "sail"), &SailCloth::set_sail);
+    ClassDB::bind_method(D_METHOD("get_sail"), &SailCloth::get_sail);
+    ClassDB::bind_method(D_METHOD("set_target_particles", "n"), &SailCloth::set_target_particles);
+    ClassDB::bind_method(D_METHOD("get_target_particles"), &SailCloth::get_target_particles);
+    ClassDB::bind_method(D_METHOD("set_step_hz", "hz"), &SailCloth::set_step_hz);
+    ClassDB::bind_method(D_METHOD("get_step_hz"), &SailCloth::get_step_hz);
+    ClassDB::bind_method(D_METHOD("set_max_steps_per_frame", "n"),
+                         &SailCloth::set_max_steps_per_frame);
+    ClassDB::bind_method(D_METHOD("get_max_steps_per_frame"), &SailCloth::get_max_steps_per_frame);
+    ClassDB::bind_method(D_METHOD("set_pressure_scale", "scale"), &SailCloth::set_pressure_scale);
+    ClassDB::bind_method(D_METHOD("get_pressure_scale"), &SailCloth::get_pressure_scale);
+    ClassDB::bind_method(D_METHOD("is_active"), &SailCloth::is_active);
+    ClassDB::bind_method(D_METHOD("is_reefed_mesh"), &SailCloth::is_reefed_mesh);
+    ClassDB::bind_method(D_METHOD("get_particle_count"), &SailCloth::get_particle_count);
+    ClassDB::bind_method(D_METHOD("get_last_error"), &SailCloth::get_last_error);
+    ClassDB::bind_method(D_METHOD("get_frame_cost_us"), &SailCloth::get_frame_cost_us);
+    ClassDB::bind_method(D_METHOD("get_last_frame_cost_us"), &SailCloth::get_last_frame_cost_us);
+    ClassDB::bind_method(D_METHOD("get_strip_loads"), &SailCloth::get_strip_loads);
+    ClassDB::bind_method(D_METHOD("get_clew_global"), &SailCloth::get_clew_global);
+    ClassDB::bind_static_method("SailCloth", D_METHOD("is_release_build"),
+                                &SailCloth::is_release_build);
+
+    ADD_PROPERTY(PropertyInfo(godot::Variant::NODE_PATH, "boat_path",
+                              godot::PROPERTY_HINT_NODE_PATH_VALID_TYPES, "SailBoat"),
+                 "set_boat_path", "get_boat_path");
+    ADD_PROPERTY(PropertyInfo(godot::Variant::STRING, "sail"), "set_sail", "get_sail");
+    ADD_PROPERTY(PropertyInfo(godot::Variant::INT, "target_particles", godot::PROPERTY_HINT_RANGE,
+                              "16,5000,1"),
+                 "set_target_particles", "get_target_particles");
+    ADD_PROPERTY(PropertyInfo(godot::Variant::FLOAT, "step_hz"), "set_step_hz", "get_step_hz");
+    ADD_PROPERTY(PropertyInfo(godot::Variant::INT, "max_steps_per_frame",
+                              godot::PROPERTY_HINT_RANGE, "1,8,1"),
+                 "set_max_steps_per_frame", "get_max_steps_per_frame");
+    ADD_PROPERTY(PropertyInfo(godot::Variant::FLOAT, "pressure_scale"), "set_pressure_scale",
+                 "get_pressure_scale");
+    ADD_PROPERTY(PropertyInfo(godot::Variant::FLOAT, "frame_cost_us", godot::PROPERTY_HINT_NONE, "",
+                              godot::PROPERTY_USAGE_READ_ONLY | godot::PROPERTY_USAGE_EDITOR),
+                 "", "get_frame_cost_us");
+}
+
+}  // namespace sailgd
