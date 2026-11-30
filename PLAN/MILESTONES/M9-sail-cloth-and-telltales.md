@@ -68,7 +68,7 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
   - approach: Mainsheet, traveler car position and both jib sheets as tube-rendered catenary splines between their fixed points; sag from slack (sheet length minus straight-line distance) and straight when loaded (sim sheet load > threshold); the lazy jib sheet hangs slack.
   - verify: `test_running_rigging.gd` headless: easing the sheet increases the spline sag; UAT for looks.
   - size: M
-- [ ] M9.P2.T4 — Sail material and draft stripes
+- [x] M9.P2.T4 — Sail material and draft stripes
   - files: game/assets/sails/sail_material.tres, game/assets/sails/draft_stripes.png
   - approach: Semi-translucent Dacron-like material with backlight transmission and two-sided lighting; draft stripes at 3 heights using the chord/span UVs so camber and draft position can be read.
   - verify: UAT: stripes visible from the helm camera on both tacks.
@@ -81,3 +81,4 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
 - 2026-11-27 — Rigging drawn: standing rigging plus mainsheet, traveler and jib sheets; user chose the key lines over standing-only or everything.
 - 2026-11-30 — Cloth budget: one-thread XPBD after colouring/branchless bends costs ~2.0 ms per sail at 1k particles and ~5.1 ms at 2.5k on the N100 dev box, so 2 ms for both sails at 2–3k can't be met as built. User chose to step the sails in parallel and run the main at 240 Hz (jib stays 480 Hz for the mast collider), added as M9.P1.T5. The budget is asserted only in release builds; Debug cost is printed, not checked.
 - 2026-11-30 — Cloth sizing after threading: the N100's clock drops from ~2.9 GHz (1 core busy) to ~1.7 GHz (4 busy), and the bend solve is divide/sqrt-bound (-O1 ≈ -O3), so per-sail cost could only come down by particle count. Main 961 particles at 240 Hz, jib 541 at 480 Hz: release 1.2–1.4 ms wall for both at host load 3–3.6. Coarser than the planned 2–3k per sail; the user judges the look at UAT. The budget can't hold when the host is oversubscribed.
+- 2026-11-30 — Gate: ctest 236/236 and the Godot suite pass. Release cloth timing at the final counts was 1865 / 3556 / 1562 µs wall over three runs at host load 4.8 on 4 cores. The over-budget run is the oversubscription case recorded above, not a regression.
