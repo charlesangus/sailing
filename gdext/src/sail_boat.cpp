@@ -468,6 +468,8 @@ godot::Dictionary SailBoat::build_state() const {
         d["twd_deg"] = wind_from_deg_;
         d["rudder_angle_deg"] = to_deg(boat.appendages().rudder_angle());
         d["rudder_hinge_moment_nm"] = boat.appendages().rudder_hinge_moment_Nm();
+        d["tiller_angle_deg"] = to_deg(boat.appendages().rudder().tiller().angle());
+        d["tiller_load_n"] = boat.appendages().tiller_load_N();
 
         const sail::SheetedSailState& main = boat.sheets().main();
         const sail::SheetedSailState& jib = boat.sheets().jib();

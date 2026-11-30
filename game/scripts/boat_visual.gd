@@ -159,7 +159,7 @@ func update_from_state() -> void:
 	if not state.get("active", false):
 		return
 	hull_frame.position = state["hull_origin_local"]
-	rudder_pivot.basis = Basis(Vector3(0.0, 0.0, 1.0), deg_to_rad(float(state["rudder_angle_deg"])))
+	rudder_pivot.basis = Basis(Vector3(0.0, 0.0, 1.0), deg_to_rad(float(state["tiller_angle_deg"])))
 
 	var main_swing := _swing_for_chord_angle(_main_geometry, deg_to_rad(float(state["main_angle_deg"])))
 	boom.basis = Basis(Vector3(0.0, 0.0, 1.0), main_swing)

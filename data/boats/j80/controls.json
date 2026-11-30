@@ -15,6 +15,30 @@
       "confidence": "low",
       "method": "a helmsman sweeping the tiller across its range in about one second, i.e. lock to lock (70 deg) in a little over 1 s"
     },
+    "tiller": {
+      "comments": "The helmsman's arm as a spring-damper at the hand between the commanded tiller position and the tiller (sail::Tiller). The rudder hinge moment loads the tiller through its length, so a steady moment M settles the tiller M / (arm_stiffness * length^2) off the command and the hand carries M / length.",
+      "length": {
+        "value": 1.2,
+        "unit": "m",
+        "source": "estimate; no measurement, typical for a 25 ft keelboat with a tiller and extension",
+        "confidence": "low",
+        "method": "stock axis to the hand's grip on the tiller extension"
+      },
+      "arm_stiffness": {
+        "value": 2000.0,
+        "unit": "N/m",
+        "source": "estimate; no measurement",
+        "confidence": "low",
+        "method": "a relaxed grip gives about 2 cm of hand travel under 40 N, i.e. 2 kN/m at the hand"
+      },
+      "arm_damping": {
+        "value": 200.0,
+        "unit": "N*s/m",
+        "source": "estimate; no measurement",
+        "confidence": "low",
+        "method": "damping ratio sets the lag time constant damping / stiffness = 0.1 s, about the lag of a human arm settling on a load"
+      }
+    },
     "keel_downwash_factor": {
       "value": 0.5,
       "unit": "-",
