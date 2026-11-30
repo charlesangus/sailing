@@ -45,7 +45,7 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
   - approach: Step the two sails' cloths in parallel (Godot WorkerThreadPool, one task per sail, joined before the meshes are written on the main thread), and give each SailCloth a configurable substep rate: main at 240 Hz (no mast collider), jib stays at 480 Hz (mast capsule must not tunnel). Raise `target_particles` toward ~2k per sail as far as the 2 ms combined budget allows in a release build. The cloth stays deterministic per sail.
   - verify: `test_sail_cloth.gd` headless passes; a release-build run of it reports combined cost < 2 ms; the 20 kn flog and the mast-collider checks still hold.
   - size: L
-- [ ] M9.P1.T4 — Luffing, flutter and back-winding visuals
+- [x] M9.P1.T4 — Luffing, flutter and back-winding visuals
   - files: gdext/src/sail_cloth.cpp, core/visual/src/cloth.cpp
   - approach: When a strip is luffing, apply oscillating pressure near the luff at the M7 flutter frequency (luff bubble); when backed, reverse the pressure; leech flutter when the leech strip is near stall. Amplitude scales with AWS.
   - verify: UAT: easing the jib past luffing shows a luff bubble then full flogging; backing the jib in a tack bellies it the wrong way.
