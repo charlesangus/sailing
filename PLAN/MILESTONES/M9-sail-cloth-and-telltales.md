@@ -30,7 +30,7 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
   - approach: New static library `sailvis` (depends on sailcore headers read-only). XPBD with small-steps substepping: distance and dihedral bending constraints, pin constraints to moving attachment points, capsule colliders, and an external per-triangle pressure load. API: build from a triangle mesh + pin set, `set_pins`, `set_pressure(per-triangle)`, `step(dt)`.
   - verify: doctest: a pinned square drapes to a stable state; a uniform pressure inflates it to a bounded camber; 1000 steps in a 20 kn-equivalent flog produce no NaN or particle escaping a bounding box.
   - size: L
-- [ ] M9.P1.T2 — Sail meshes from sail geometry
+- [x] M9.P1.T2 — Sail meshes from sail geometry
   - files: core/visual/include/sailvis/sail_mesh.hpp, core/visual/src/sail_mesh.cpp, core/visual/tests/test_sail_mesh.cpp
   - approach: Generate a triangulated sail per `sails.json` (luff, foot, leech, roach, head), ~2–3k particles, UVs aligned to chord/span for draft stripes, and pin sets: main luff to mast, foot to boom, clew to sheet point; jib luff to forestay, tack, clew to the jib sheet. A reefed variant for the main.
   - verify: doctest: mesh area within 2% of the sail's published area; pins lie on the luff/foot edges.
