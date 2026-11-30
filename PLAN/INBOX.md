@@ -1,9 +1,5 @@
 ## Pending
 
-### 2026-11-28T23:30:00Z — change-request
-- refs: none
-- For M8 - FFT Ocean and Waves (from M7.P2.T3): crash-gybe onset is set only by flat-sail aerodynamics (≈40° by the lee true in a dynamic turn). Earlier real-world onset comes from rolling to windward (death roll shifting the apparent wind aloft), boom gravity under heel, and wave-induced yaw; model these once waves drive roll and yaw, and re-check the gybe harness.
-
 ### 2026-11-29T00:30:00Z — change-request
 - refs: M7
 - Follow-up from M7 - Wind Field and Tacking review (PR #7, finding 2, deferred): the tack gate is not fully met. (a) The sim points ~3–4° higher than real (beat heading ~36.4° off the true wind at TWS 10), so tacks turn through ~73° and are short (5.4 s vs 6–10 s); pointing is a polar/sail-model question (the certificate's beat angle is 0.6–1° tighter than the sim on course TWA, so the heading gap is leeway-related — check leeway/side force at the beat). (b) TWS 10 sail-force timing gates (side force zero-crossing 0.92 s after head-to-wind vs 0.2–0.5 s, low thrust 4.3 s vs 1.9–2.6 s) are beyond a first-order lag; Masuyama 2008's AWA-scheduled stage model (docs/calibration/tack-targets.md) would be the next step. (c) TWS 6/16 bands are assumptions; one or two metrics sit just outside.

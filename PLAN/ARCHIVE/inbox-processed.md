@@ -25,3 +25,7 @@
 ### 2026-11-28T22:00:00Z — change-request
 - refs: none
 - Follow-up from M7.P2.T0 (heel-frame added mass, 963dfe6): the hull_forces Munk-moment correction still uses upright body-frame u·v and the upright sway added mass; switch it to heel-frame velocities and the heeled sway mass. Also data/boats/j80/README.md "Constant added mass" section is out of date.
+
+### 2026-11-28T23:30:00Z — change-request
+- refs: none
+- For M8 - FFT Ocean and Waves (from M7.P2.T3): crash-gybe onset is set only by flat-sail aerodynamics (≈40° by the lee true in a dynamic turn). Earlier real-world onset comes from rolling to windward (death roll shifting the apparent wind aloft), boom gravity under heel, and wave-induced yaw; model these once waves drive roll and yaw, and re-check the gybe harness.
