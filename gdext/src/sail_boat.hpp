@@ -69,6 +69,10 @@ public:
     // s, the simulation time of the pose the node shows, blended between fixed steps as the
     // transform is: the time base for anything drawn with the boat. 0 with no boat.
     double get_sim_time() const;
+    // m, the physics water height (Godot Y) under each point's (x, z) at get_sim_time(), in the
+    // order given; all 0 for flat water or no boat.
+    godot::PackedFloat32Array get_physics_water_heights(
+        const godot::PackedVector3Array& points) const;
 
     // True: the crew releases and trims the jib sheets through a tack or gybe. False: the player
     // does, and the jib backs until the old sheet is released. The crew moves across either way.

@@ -176,6 +176,23 @@ double SailBoat::get_sim_time() const {
     return std::max(0.0, sim.time() - (1.0 - sim.alpha()) * sail::Simulation::kFixedDt);
 }
 
+godot::PackedFloat32Array SailBoat::get_physics_water_heights(
+    const godot::PackedVector3Array& points) const {
+    godot::PackedFloat32Array heights;
+    heights.resize(points.size());
+    const auto field = boat_ ? boat_->ocean() : nullptr;
+    const double t = get_sim_time();
+    for (int64_t i = 0; i < points.size(); ++i) {
+        double h = 0.0;
+        if (field) {
+            const sail::Vec3 core = frames::godot_to_world(points[i]);
+            h = field->height(core.x(), core.y(), t);
+        }
+        heights[i] = static_cast<float>(h);
+    }
+    return heights;
+}
+
 double SailBoat::sim_time() const {
     return boat_ && boat_->started() ? boat_->simulation().time() : 0.0;
 }
@@ -615,6 +632,8 @@ void SailBoat::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_ocean", "ocean"), &SailBoat::set_ocean);
     ClassDB::bind_method(D_METHOD("get_ocean"), &SailBoat::get_ocean);
     ClassDB::bind_method(D_METHOD("get_sim_time"), &SailBoat::get_sim_time);
+    ClassDB::bind_method(D_METHOD("get_physics_water_heights", "points"),
+                         &SailBoat::get_physics_water_heights);
 
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "boat_dir", godot::PROPERTY_HINT_DIR),
                  "set_boat_dir", "get_boat_dir");
