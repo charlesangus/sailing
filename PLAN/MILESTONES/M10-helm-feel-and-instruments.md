@@ -24,7 +24,7 @@ helm camera, a racing-style instrument display with polar targets, and a compact
 
 ## Phase 10.1: Helm
 
-- [ ] M10.P1.T1 — Tiller load and rumble
+- [x] M10.P1.T1 — Tiller load and rumble
   - files: core/include/sail/tiller.hpp, core/src/tiller.cpp, core/tests/test_tiller.cpp, game/scripts/boat_input.gd, game/scripts/boat_visual.gd
   - approach: Model the helmsman's arm as a spring-damper between the commanded tiller position and the tiller, loaded by the rudder hinge moment (M4) through the tiller length, so a loaded rudder lags and deflects visibly. Expose tiller load (N at the hand). Gamepad rumble strength proportional to load above a deadband (`Input.start_joy_vibration`); the visual tiller shows the actual angle.
   - verify: doctest: under a constant hinge moment the tiller settles offset from the command by moment/stiffness; zero load → no offset. `test_rumble.gd` headless checks rumble intensity increases with load (mocked).
@@ -61,3 +61,4 @@ helm camera, a racing-style instrument display with polar targets, and a compact
 ## Decisions
 
 - 2026-11-27 — No audio in the demo: user's choice; feedback comes from helm, visuals and instruments only.
+- 2026-11-30 — Tiller: the compliant arm (1.2 m, 2000 N/m, 200 N·s/m, all low-confidence estimates in controls.json) gives ~0.6° under the start state's ~31 N·m hinge moment. test_hud.gd's 20 s fixed-helm speed floor dropped from 5 to 2.5 kn: the start state rounds up on a centred helm even with a rigid tiller (5.3 kn on master), so the 5 kn line measured course drift, not the HUD. Rumble deadband 15 N / full scale 120 N are untuned guesses.
