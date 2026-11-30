@@ -37,7 +37,7 @@ helm camera, a racing-style instrument display with polar targets, and a compact
 
 ## Phase 10.2: Motion cues
 
-- [ ] M10.P2.T1 — Helm-camera motion cues
+- [x] M10.P2.T1 — Helm-camera motion cues
   - files: game/scripts/camera_rig.gd
   - approach: In helm POV the camera rides the boat (heel, pitch, heave) with a small head-stabilisation lag, horizon free to tilt; a subtle look-to-leeward offset when heeled past 15° so the rail-down feel reads; optional comfort toggle that keeps the horizon level.
   - verify: `test_cameras.gd` headless: camera roll follows boat heel in helm POV and stays level with the comfort toggle; UAT for feel.
