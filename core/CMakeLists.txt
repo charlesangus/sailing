@@ -131,3 +131,6 @@ if(SAIL_BUILD_TESTS)
         TEST_PREFIX "slow."
         PROPERTIES LABELS slow TIMEOUT 900)
 endif()
+
+# Visual-only systems; sailcore must never link against it.
+add_subdirectory(visual)

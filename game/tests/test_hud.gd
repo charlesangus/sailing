@@ -65,7 +65,7 @@ func _check_trim_cues() -> void:
 	_check(Hud.trim_cue(Hud.TRIM_STALL_ERROR_DEG + 0.1) == Hud.Cue.STALL, "above the band is stall")
 	_check(Hud.trend_arrow(0.5) == "↑" and Hud.trend_arrow(-0.5) == "↓" and Hud.trend_arrow(0.0) == "–", "trend arrows are wrong")
 	var visual := BoatVisual.new()
-	visual._main_material = StandardMaterial3D.new()
+	visual._main_material = ShaderMaterial.new()
 	_check(visual._sail_colour({"main_aoa_deg": 25.0, "main_optimum_aoa_deg": 25.0}, "main") == BoatVisual.SAIL_COLOUR, "an optimal sail should be plain")
 	_check(visual._sail_colour({"main_aoa_deg": 40.0, "main_optimum_aoa_deg": 25.0}, "main") == BoatVisual.STALL_COLOUR, "a stalled sail should be tinted")
 	_check(visual._sail_colour({"main_aoa_deg": 10.0, "main_optimum_aoa_deg": 25.0}, "main") == BoatVisual.LUFF_COLOUR, "a luffing sail should be tinted")

@@ -2,6 +2,8 @@ extends SceneTree
 
 const ANGLE_TOLERANCE_DEG := 0.5
 const MAINSHEET_EASED := 0.8
+const CLOTH_DT := 1.0 / 60.0
+const CLEW_TOLERANCE_M := 0.02
 
 
 func _fail(message: String) -> void:
@@ -57,14 +59,17 @@ func _initialize() -> void:
 	if signf(boom_deg) == signf(state["main_angle_deg"]):
 		_fail("boom turns the wrong way: %f for %f" % [boom_deg, state["main_angle_deg"]])
 		return
-	var main_deg := _yaw_deg(visual.main_sail)
-	if absf(main_deg - boom_deg) > ANGLE_TOLERANCE_DEG:
-		_fail("main sail %f deg does not follow the boom %f" % [main_deg, boom_deg])
+	visual.main_sail.advance(CLOTH_DT)
+	visual.jib_sail.advance(CLOTH_DT)
+	var main_tack: Vector3 = visual._main_geometry["tack"]
+	var boom_end: Vector3 = visual.boom.position + visual.boom.basis * (visual._main_geometry["clew"] - main_tack)
+	var main_clew := visual.hull_frame.to_local(visual.main_sail.get_clew_global())
+	if main_clew.distance_to(boom_end) > CLEW_TOLERANCE_M:
+		_fail("main clew %s is not at the boom end %s" % [main_clew, boom_end])
 		return
 
 	var tack: Vector3 = visual._jib_geometry["tack"]
-	var clew: Vector3 = visual._jib_geometry["clew"] - tack
-	var turned: Vector3 = visual.jib_sail.basis * clew
+	var turned := visual.hull_frame.to_local(visual.jib_sail.get_clew_global()) - tack
 	var jib_chord_deg := rad_to_deg(atan2(turned.y, -turned.x))
 	if absf(jib_chord_deg - state["jib_angle_deg"]) > ANGLE_TOLERANCE_DEG:
 		_fail("jib chord %f deg, jib_angle_deg %f" % [jib_chord_deg, state["jib_angle_deg"]])

@@ -5,6 +5,7 @@
 
 #include "ocean_gpu.hpp"
 #include "sail_boat.hpp"
+#include "sail_cloth.hpp"
 #include "sail_sim.hpp"
 
 namespace {
@@ -16,6 +17,7 @@ void initialize_sailgd(godot::ModuleInitializationLevel level) {
     GDREGISTER_CLASS(sailgd::SailSim);
     GDREGISTER_CLASS(sailgd::OceanGpu);
     GDREGISTER_CLASS(sailgd::SailBoat);
+    GDREGISTER_CLASS(sailgd::SailCloth);
 }
 
 void uninitialize_sailgd(godot::ModuleInitializationLevel) {}
