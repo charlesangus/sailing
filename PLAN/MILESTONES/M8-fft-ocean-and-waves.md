@@ -91,7 +91,7 @@ plausible head-sea speed loss and surfing downwind.
 
 ## Phase 8.3: Rendering
 
-- [ ] M8.P3.T1 — GPU FFT cascades in Godot
+- [x] M8.P3.T1 — GPU FFT cascades in Godot
   - files: game/shaders/ocean/*.glsl, gdext/src/ocean_gpu.hpp, gdext/src/ocean_gpu.cpp, game/scripts/ocean.gd
   - approach: RenderingDevice compute pipeline: upload h0 for the 3 cascades from the core once (and when sea state changes); per frame evolve to h(k,t), Stockham IFFT, and write displacement, normal and Jacobian textures. Use the open-source GodotOceanWaves (MIT) project's structure as a reference, not a dependency.
   - verify: Headless can't render: `test_ocean_init.gd` checks the pipeline creates without errors where a RenderingDevice exists, skipping otherwise; a debug readback of one cascade's displacement texture at 4 points matches the core's CPU heightfield for the same cascade within 2 cm (run where a GPU exists, or via the `cloud-gpu` skill).
@@ -137,3 +137,4 @@ plausible head-sea speed loss and surfing downwind.
 - 2026-11-29 — Wave pressure head is −z + Σ_c η_c·exp(k_c·min(z − η, 0)) (deep-water Wheeler stretching, per-cascade dominant k). Regular head waves at 5 kn give σ_aw = 1.78/4.94/1.90/0.78/0.56 at λ/L 1/1.5/2/3/4; the comparison band is from memory of Gerritsma–Beukelman/DSYHS, so it is wide and low confidence.
 - 2026-11-29 — Wave calibration documented (ea1f744): crewed head-sea BSP loss −11.4/−7.9/−8.3% (VMG −14 to −21%), following-sea peaks 11.9–17.7 kn without pitchpole, reach Hs 3 m pitch peaks 18–32° (2–3× linear) — attributed to heave/pitch damping acting while airborne, so M8.P2.T9 added.
 - 2026-11-29 — Damping immersion fraction = clamp(V_sub / (0.5·V_design), 0, 1), so calm-water decay is bit-identical. Stability test (autopilot TWA 90, waves 20° off the wind, Hs 3 m, 10 min): pitch max 11.3°, heel max 48° — heel bound raised to 55° (a knockdown in big beam seas with frozen sheets is plausible; the test guards against capsize, not calibration). A dropped hull falls at g·M/(M+A33) because heave added mass stays constant out of the water; filed to the inbox.
+- 2026-11-29 — GPU readback runs on this box via `xvfb-run -a tools/godot/godot --path game --rendering-driver vulkan --audio-driver Dummy --script res://tests/gpu/check_ocean_readback.gd` (llvmpipe): cascades 0/1 match the core heightfield (smooth ≤ 2 mm, choppy ≤ 2 cm). Not yet run on a hardware GPU; frame rate is a UAT item. The GPU output shader maps core rows to Godot (x, z) itself, so materials sample at world.xz / patch.
