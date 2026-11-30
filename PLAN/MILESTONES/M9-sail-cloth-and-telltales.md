@@ -58,7 +58,7 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
   - approach: Jib luff windward/leeward pairs at 3 heights and main leech telltales at the batten ends, attached to cloth particles. A state function from local strip AoA (streaming, windward lifting, leeward stalling, leech stalled/curling) drives a short verlet ribbon animation.
   - verify: doctest: the state function maps AoA bands to the expected states for both sails; UAT that telltales read correctly as you trim.
   - size: M
-- [ ] M9.P2.T2 — Standing rigging and mast bend
+- [x] M9.P2.T2 — Standing rigging and mast bend
   - files: game/scripts/rigging.gd, game/scenes/boat.tscn
   - approach: Shrouds, forestay and backstay as thin meshes between rig points from `rig.json`; mast bends (simple bend curve) and forestay sag decreases with backstay tension from sim state.
   - verify: `test_rigging.gd` headless: mast bend parameter changes with backstay control; UAT for looks.
