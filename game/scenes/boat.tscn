@@ -1,7 +1,9 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/boat_input.gd" id="1_input"]
 [ext_resource type="Script" path="res://scripts/boat_visual.gd" id="2_visual"]
+
+[ext_resource type="Script" path="res://scripts/rigging.gd" id="3_rigging"]
 
 [node name="Boat" type="SailBoat"]
 boat_dir = "res://data/boats/j80"
@@ -25,3 +27,6 @@ substep_hz = 240.0
 sail = "jib"
 target_particles = 480
 substep_hz = 480.0
+
+[node name="Rigging" type="Node3D" parent="Visual"]
+script = ExtResource("3_rigging")
