@@ -21,3 +21,7 @@
 ### 2026-11-28T20:00:00Z — change-request
 - refs: none
 - For M8 - FFT Ocean and Waves (user question, M7 time): keel and rudder are evaluated as one rigid 3D foil each (core/src/foil.cpp, core/src/appendages.cpp: body-frame inflow at the quarter-chord centre including rotation, spanwise flow removed, lift ⟂ inflow and span, raked rudder stock), but they are always treated as fully immersed — fixed planform area, no free surface. With waves, split each foil into spanwise strips, scale each strip by its immersion against the local wave surface (and use per-strip inflow incl. orbital velocity), and add near-surface effects: free-surface proximity lift loss and rudder ventilation at high AoA near the surface (broach onset). Same for the transom-hung rudder emerging at large heel/pitch.
+
+### 2026-11-28T22:00:00Z — change-request
+- refs: none
+- Follow-up from M7.P2.T0 (heel-frame added mass, 963dfe6): the hull_forces Munk-moment correction still uses upright body-frame u·v and the upright sway added mass; switch it to heel-frame velocities and the heeled sway mass. Also data/boats/j80/README.md "Constant added mass" section is out of date.
