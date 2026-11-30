@@ -29,7 +29,7 @@ helm camera, a racing-style instrument display with polar targets, and a compact
   - approach: Model the helmsman's arm as a spring-damper between the commanded tiller position and the tiller, loaded by the rudder hinge moment (M4) through the tiller length, so a loaded rudder lags and deflects visibly. Expose tiller load (N at the hand). Gamepad rumble strength proportional to load above a deadband (`Input.start_joy_vibration`); the visual tiller shows the actual angle.
   - verify: doctest: under a constant hinge moment the tiller settles offset from the command by moment/stiffness; zero load → no offset. `test_rumble.gd` headless checks rumble intensity increases with load (mocked).
   - size: M
-- [ ] M10.P1.T2 — Weather-helm check and tuning
+- [x] M10.P1.T2 — Weather-helm check and tuning
   - files: cli/cmd_polar.cpp, data/boats/j80/calibration.json, docs/calibration/helm.md
   - approach: Add steady rudder angle and tiller load to `sailsim polar` output. Check close-reach TWS 16 at ~20° heel gives 3–6° weather helm; if not, adjust the documented CE/CLR lead factor in `calibration.json` and re-run the polar regression. Record results in `docs/calibration/helm.md`.
   - verify: `docs/calibration/helm.md` shows steady rudder angle inside 3–6° at that point; `ctest --preset bench -L slow` still passes.
