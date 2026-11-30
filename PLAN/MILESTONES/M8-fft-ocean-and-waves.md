@@ -106,7 +106,7 @@ plausible head-sea speed loss and surfing downwind.
   - approach: Render the hull interior volume into a mask (depth pre-pass or stencil) so the ocean surface does not draw inside the cockpit or through the hull when heeled.
   - verify: UAT: no water inside the boat at 25° heel in Hs 1.5 m.
   - size: M
-- [ ] M8.P3.T4 — Sea-state settings
+- [x] M8.P3.T4 — Sea-state settings
   - files: data/wind/presets.json, game/scripts/settings_panel.gd, game/scenes/settings_panel.tscn, gdext/src/sail_boat.cpp, game/tests/test_sea_settings.gd
   - approach: "Sea" section: wind-sea coupling (fetch slider, on/off), swell Hs, Tp, direction; presets gain sea settings. Changes regenerate h0 on the CPU and re-upload to the GPU. Add `_build_sea_section` via `register_section` beside `_build_wind_section`, extend `apply_preset`, and bind sea properties plus an Hs getter in sail_boat.cpp following the `puff_scale_m` pattern; model the test on game/tests/test_wind_settings.gd.
   - verify: `test_sea_settings.gd` headless: changing swell Hs changes the core spectrum's Hs.
@@ -140,3 +140,4 @@ plausible head-sea speed loss and surfing downwind.
 - 2026-11-29 — GPU readback runs on this box via `xvfb-run -a tools/godot/godot --path game --rendering-driver vulkan --audio-driver Dummy --script res://tests/gpu/check_ocean_readback.gd` (llvmpipe): cascades 0/1 match the core heightfield (smooth ≤ 2 mm, choppy ≤ 2 cm). Not yet run on a hardware GPU; frame rate is a UAT item. The GPU output shader maps core rows to Godot (x, z) itself, so materials sample at world.xz / patch.
 - 2026-11-29 — Ocean surface: camera below the surface draws the underside (no camera clamp); foam from the summed Jacobian (0.7 → 0.3), no persistence; waves fade in over the first 1.5 m of depth so land is dry, while the physics does not attenuate near shore. Dev sea controls for UAT: `-- --hs=1.5 [--tp=6]`, the Ocean node's `hs_m`, or F8 cycling Hs 0/0.3/1.5/3.
 - 2026-11-29 — Hull water mask not needed: the J/80 visual hull (built in game/scripts/boat_visual.gd) has a closed opaque deck, so renders at Hs 1.5 with 25° heel show no water inside with or without a mask. A depth-lid mask was built and dropped because it needs the whole ocean in the transparent pass (losing the opaque depth prepass and adding transparent-sort risk) for no visible gain; it stays a UAT check. Fallback if UAT shows a leak: an analytic hull-volume discard in ocean_surface.gdshader.
+- 2026-11-29 — Sea settings live on the Ocean node (it builds the OceanGpu shared by physics and GPU); wind sea is off by default so startup stays flat, presets turn it on (fetch 10–40 km; the puffy-offshore preset adds a 0.8 m swell). Any sea change restarts the boat in place — a UAT check.
