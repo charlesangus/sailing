@@ -136,6 +136,7 @@ func _check_scene() -> void:
 	_key(KEY_N, false)
 	await _frames(2)
 	_check(not panel.visible, "key N should hide the instruments")
+	_check(panel.displayed().is_empty(), "hiding the instruments should drop the damped values")
 	_key(KEY_N, true)
 	await _frames(2)
 	_key(KEY_N, false)

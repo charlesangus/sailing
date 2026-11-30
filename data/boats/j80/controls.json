@@ -36,7 +36,7 @@
         "unit": "N*s/m",
         "source": "estimate; no measurement",
         "confidence": "low",
-        "method": "damping ratio sets the lag time constant damping / stiffness = 0.1 s, about the lag of a human arm settling on a load"
+        "method": "the lag time constant damping / stiffness = 0.1 s, about the lag of a human arm settling on a load"
       }
     },
     "keel_downwash_factor": {

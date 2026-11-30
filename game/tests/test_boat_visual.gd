@@ -36,7 +36,7 @@ func _initialize() -> void:
 		_fail("visual not built: " + visual.last_error)
 		return
 	for node in [visual.hull_mesh, visual.keel_mesh, visual.rudder_mesh, visual.main_sail,
-			visual.jib_sail, visual.mast_mesh, visual.tiller_mesh]:
+			visual.jib_sail, visual.mast_mesh, visual.tiller_mesh, visual.hand_mesh]:
 		if _vertex_count(node) <= 0:
 			_fail("no vertices in " + node.name)
 			return
@@ -73,6 +73,15 @@ func _initialize() -> void:
 	var rudder_deg := rad_to_deg(visual.rudder_pivot.basis.get_euler(EULER_ORDER_ZYX).z)
 	if absf(rudder_deg - state["rudder_angle_deg"]) > ANGLE_TOLERANCE_DEG or absf(rudder_deg) < 0.5:
 		_fail("rudder %f deg, rudder_angle_deg %f" % [rudder_deg, state["rudder_angle_deg"]])
+		return
+
+	var hand_deg := rad_to_deg(visual.hand_pivot.basis.get_euler(EULER_ORDER_ZYX).z)
+	if absf(hand_deg - state["tiller_command_deg"]) > ANGLE_TOLERANCE_DEG:
+		_fail("hand %f deg, tiller_command_deg %f" % [hand_deg, state["tiller_command_deg"]])
+		return
+	if absf(state["tiller_load_n"]) > 10.0 and absf(hand_deg - rudder_deg) < 0.05:
+		_fail("hand %f deg sits on the tiller %f deg under %f N" % [hand_deg, rudder_deg,
+				state["tiller_load_n"]])
 		return
 
 	var hull_origin: Vector3 = visual.hull_frame.position

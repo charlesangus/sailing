@@ -119,8 +119,10 @@ void SailBoat::load() {
     if (boat_dir_.is_empty()) return;
 
     const godot::String global = globalize(boat_dir_);
+    std::filesystem::path polar_file;
     guarded("load", [&] {
         const std::filesystem::path dir = to_path(global);
+        polar_file = dir / "sim_polar.csv";
         if (!std::filesystem::is_directory(dir)) {
             throw std::runtime_error("boat dir '" + dir.string() + "' is not a directory");
         }
@@ -136,13 +138,20 @@ void SailBoat::load() {
             if (specs[i].name == "main") main_index_ = i;
             if (specs[i].name == "jib") jib_index_ = i;
         }
-        // Boats without a calibrated polar still sail; they just have no target speed.
-        const std::filesystem::path polar_file = dir / "sim_polar.csv";
-        if (std::filesystem::exists(polar_file)) {
-            polar_ = std::make_shared<const sail::PolarTable>(sail::PolarTable::load(polar_file));
-        }
     });
+    if (boat_) load_polar(polar_file);
     if (boat_) restart_in_place();
+}
+
+void SailBoat::load_polar(const std::filesystem::path& file) {
+    polar_.reset();
+    try {
+        if (!std::filesystem::exists(file)) return;
+        polar_ = std::make_shared<const sail::PolarTable>(sail::PolarTable::load(file));
+    } catch (const std::exception& e) {
+        const godot::String where = godot::String("SailBoat polar '") + to_godot(file.string());
+        godot::UtilityFunctions::push_error(where + godot::String("': ") + to_godot(e.what()));
+    }
 }
 
 void SailBoat::restart_in_place() {
@@ -472,18 +481,21 @@ godot::Dictionary SailBoat::build_state() const {
         d["awa_deg"] = to_deg(aw.awa);
         d["aws_mps"] = aw.aws;
         d["aws_kn"] = aw.aws / kKnot;
-        const double twa_deg = to_deg(sail::harness::true_wind_angle(s, *wind_, t));
-        d["twa_deg"] = twa_deg;
-        d["course_twa_deg"] = to_deg(sail::harness::course_true_wind_angle(s, *wind_, t));
+        d["twa_deg"] = to_deg(sail::harness::true_wind_angle(s, *wind_, t));
+        const double course_twa_deg =
+            to_deg(sail::harness::course_true_wind_angle(s, *wind_, t));
+        d["course_twa_deg"] = course_twa_deg;
         d["tws_kn"] = wind_speed_mps_ / kKnot;
         d["twd_deg"] = wind_from_deg_;
         d["has_polar"] = polar_ != nullptr;
+        // The polar's twa_deg column is the course TWA the harness held, leeway included.
         if (polar_) {
-            d["target_bsp_kn"] = polar_->target_bsp_kn(wind_speed_mps_ / kKnot, twa_deg);
+            d["target_bsp_kn"] = polar_->target_bsp_kn(wind_speed_mps_ / kKnot, course_twa_deg);
         }
         d["rudder_angle_deg"] = to_deg(boat.appendages().rudder_angle());
         d["rudder_hinge_moment_nm"] = boat.appendages().rudder_hinge_moment_Nm();
-        d["tiller_angle_deg"] = to_deg(boat.appendages().rudder().tiller().angle());
+        // Where the hand holds the tiller; the hinge moment deflects the tiller off it.
+        d["tiller_command_deg"] = to_deg(boat.appendages().rudder().tiller().command());
         d["tiller_load_n"] = boat.appendages().tiller_load_N();
 
         const sail::SheetedSailState& main = boat.sheets().main();

@@ -80,12 +80,19 @@ func _ready() -> void:
 	readout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(readout)
 	readout.text = ""
+	visibility_changed.connect(_on_visibility_changed)
 
 
 func _process(delta: float) -> void:
 	if _boat == null or not visible:
 		return
 	update_from_state(_boat.get_state(), delta)
+
+
+# Values damped while hidden are stale, so the first sample after showing again snaps.
+func _on_visibility_changed() -> void:
+	if not visible:
+		_shown.clear()
 
 
 func _unhandled_input(event: InputEvent) -> void:

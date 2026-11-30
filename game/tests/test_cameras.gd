@@ -164,12 +164,15 @@ func _check_helm_roll(rig: CameraRig, boat: Node3D) -> void:
 	rig._look_yaw = 0.0
 	rig._look_pitch = 0.0
 	rig.set_mode(CameraRig.Mode.HELM)
-	var upright := boat.global_transform
-	var heeled := Transform3D(upright.basis.rotated(-upright.basis.z.normalized(), deg_to_rad(25.0)), upright.origin)
+	# The sailing pose already heels, so the upright pose keeps only its heading.
+	var start := boat.global_transform
+	var forward := -start.basis.z
+	var upright := Transform3D(Basis(Vector3.UP, atan2(-forward.x, -forward.z)), start.origin)
+	var heeled := Transform3D(upright.basis.rotated(-upright.basis.z, deg_to_rad(25.0)), upright.origin)
 	boat.global_transform = heeled
 	rig._update_cameras(0.0)
 	var want := asin(clampf(heeled.basis.x.y, -1.0, 1.0))
-	_check(absf(want) > deg_to_rad(10.0), "the test boat should be heeled, roll %f" % want)
+	_check(absf(absf(want) - deg_to_rad(25.0)) < 0.01, "the test boat should be heeled 25 deg, roll %f" % want)
 	_check(absf(_helm_roll(rig) - want) < 0.02, "helm roll %f should follow the heel %f" % [_helm_roll(rig), want])
 
 	# The lag eases a change of heel rather than jumping, and settles at the same pace at any frame rate.
@@ -188,11 +191,14 @@ func _check_helm_roll(rig: CameraRig, boat: Node3D) -> void:
 	_check(absf(coarse - _helm_roll(rig)) < 0.01, "lag differs with frame rate: %f vs %f" % [coarse, _helm_roll(rig)])
 
 	# The comfort toggle keeps the horizon level while heeled.
-	boat.global_transform = heeled
 	await _tap(func(): _key(KEY_O, true), func(): _key(KEY_O, false))
 	_check(rig.helm_level_horizon, "key O should switch the level horizon on")
 	rig.set_mode(CameraRig.Mode.HELM)
+	# Set after the tap: the frames it runs put the boat back at the sim's pose.
+	boat.global_transform = heeled
 	rig._update_cameras(0.0)
+	var heel := asin(clampf(boat.global_transform.basis.x.y, -1.0, 1.0))
+	_check(absf(heel) > deg_to_rad(20.0), "the boat should be heeled for the level-horizon check, roll %f" % heel)
 	_check(absf(_helm_roll(rig)) < 0.01, "the horizon should be level with the comfort toggle, roll %f" % _helm_roll(rig))
 	await _tap(func(): _key(KEY_O, true), func(): _key(KEY_O, false))
 	_check(not rig.helm_level_horizon, "key O should switch the level horizon off")

@@ -20,6 +20,8 @@ const MAST_RADIUS := 0.055
 const BOOM_RADIUS := 0.047
 const TILLER_LENGTH := 0.9
 const TILLER_HEIGHT := 0.75
+const HAND_SIZE := 0.09
+const HAND_COLOUR := Color(0.95, 0.75, 0.2, 0.55)
 const WINDEX_LENGTH := 0.32
 const WINDEX_WIDTH := 0.03
 const WINDEX_LIFT := 0.12
@@ -34,6 +36,10 @@ var keel_mesh: MeshInstance3D
 var rudder_pivot: Node3D
 var rudder_mesh: MeshInstance3D
 var tiller_mesh: MeshInstance3D
+## Pivots about the rudder stock to where the hand holds the tiller, so the gap to the tiller shows
+## how far the rudder's load bends the helmsman's arm.
+var hand_pivot: Node3D
+var hand_mesh: MeshInstance3D
 var mast_mesh: MeshInstance3D
 var windex_pivot: Node3D
 var boom: Node3D
@@ -108,6 +114,16 @@ func build() -> bool:
 	tiller_mesh = _box_node("Tiller", Vector3(TILLER_LENGTH, 0.04, 0.04), dark)
 	tiller_mesh.position = Vector3(TILLER_LENGTH * 0.5, 0.0, TILLER_HEIGHT)
 	rudder_pivot.add_child(tiller_mesh)
+	hand_pivot = Node3D.new()
+	hand_pivot.name = "HandPivot"
+	hand_pivot.position = stock
+	hull_frame.add_child(hand_pivot)
+	var hand_material := _material(HAND_COLOUR)
+	hand_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hand_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hand_mesh = _box_node("Hand", Vector3.ONE * HAND_SIZE, hand_material)
+	hand_mesh.position = Vector3(TILLER_LENGTH, 0.0, TILLER_HEIGHT)
+	hand_pivot.add_child(hand_mesh)
 
 	var mast_base := _vec3(rig["mast_axis_at_sheer"]["value"]) + shift
 	var mast_top := Vector3(mast_base.x, 0.0, float(rig["mast_top_above_water"]["value"]))
@@ -174,7 +190,8 @@ func update_from_state() -> void:
 	if not state.get("active", false):
 		return
 	hull_frame.position = state["hull_origin_local"]
-	rudder_pivot.basis = Basis(Vector3(0.0, 0.0, 1.0), deg_to_rad(float(state["tiller_angle_deg"])))
+	rudder_pivot.basis = Basis(Vector3(0.0, 0.0, 1.0), deg_to_rad(float(state["rudder_angle_deg"])))
+	hand_pivot.basis = Basis(Vector3(0.0, 0.0, 1.0), deg_to_rad(float(state["tiller_command_deg"])))
 
 	windex_pivot.basis = windex_basis(float(state["awa_deg"]))
 

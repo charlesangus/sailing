@@ -88,6 +88,9 @@ func _run(main: Node) -> void:
 	boat.step_seconds(20.0)
 	var bsp_after: float = boat.get_state()["bsp_kn"]
 	_check(bsp_before > 5.0, "the boat should start at speed: %f kn" % bsp_before)
+	# A centred helm does not hold the start's beam reach: weather helm rounds the boat up, and the
+	# rudder's load eases the tiller a little to leeward, which rounds it up further. By 20 s it is
+	# near TWA 60 at about 5 kn, so the floor only checks that it is still sailing.
 	_check(bsp_after > 2.5, "the boat did not keep sailing: %f -> %f" % [bsp_before, bsp_after])
 	var hud_state: Dictionary = boat.get_state()
 	_check(Hud.trim_cue(Hud.trim_error_deg(hud_state, "main")) != Hud.Cue.STALL, "the main should not read stalled at the start: %f" % Hud.trim_error_deg(hud_state, "main"))

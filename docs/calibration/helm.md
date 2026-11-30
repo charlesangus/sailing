@@ -28,7 +28,7 @@ The helm angle is compared as a magnitude against the 3 to 6 deg band.
 
 ## Results
 
-Dev build, branch `milestone/m10-helm-feel-and-instruments`.
+Produced with the code and data at commit `ceee314`.
 
 | TWS kn | TWA | BSP kn | heel deg | rudder deg | tiller load N |
 |---|---|---|---|---|---|
@@ -43,7 +43,7 @@ The close reach (TWA 50 to 60 at about 20 deg heel) sits inside the band, at 3.7
 
 TWA 45 (4.3 deg, 22 deg heel) is also inside the band. TWA 70 is just past it at 6.2 deg. That is consistent with helm growing as the boat bears away and heels with eased sheets, so it is not treated as a defect.
 
-The tiller compliance (1.2 m tiller, 2000 N/m, in `data/boats/j80/controls.json`) adds a small lag between the rudder command and the blade angle but does not change the steady angle, so the steady figures above are unaffected by it.
+The tiller compliance (1.2 m tiller, 2000 N/m, in `data/boats/j80/controls.json`) adds a short lag and leaves the steady blade angle unchanged, so the rudder figures above are the blade angle needed for balance either way. The hand, though, holds the tiller M / (k L^2) further to weather than the blade, where M = tiller load × L is the hinge moment: about 1.0 to 1.6 deg at the loads above.
 
 ## Re-running the check
 

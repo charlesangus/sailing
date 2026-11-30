@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 
@@ -110,6 +111,9 @@ protected:
 
 private:
     void load();
+    // Boats without a calibrated polar, or with a bad one, still sail; they just have no target
+    // speed, so a load failure is reported without failing the boat.
+    void load_polar(const std::filesystem::path& file);
     void restart_in_place();
     godot::Dictionary build_state() const;
     void apply_wind();
