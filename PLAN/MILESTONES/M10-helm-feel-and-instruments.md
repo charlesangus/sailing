@@ -50,7 +50,7 @@ helm camera, a racing-style instrument display with polar targets, and a compact
   - approach: Load the sim's calibrated polar `data/boats/j80/sim_polar.csv` (committed by M5) into a `PolarTable` with bilinear interpolation. Display BSP, AWA/AWS, TWA/TWS, heel, VMG, target BSP and % of polar, with instrument-style damping (angle-aware) and a show/hide toggle. Add a masthead wind indicator (windex) to the boat visual.
   - verify: doctest: `PolarTable` interpolation reproduces table points exactly and is monotone between; `test_instruments.gd` headless: angle damping wraps through 0° correctly.
   - size: M
-- [ ] M10.P3.T2 — Trim and crew panel
+- [x] M10.P3.T2 — Trim and crew panel
   - files: game/scenes/trim_panel.tscn, game/scripts/trim_panel.gd
   - approach: Compact panel showing mainsheet, traveler, backstay, jib sheet (active side), jib car and reef positions as bars, plus the auto/manual crew mode. Replaces the debug HUD by default (debug HUD stays behind a toggle).
   - verify: `test_trim_panel.gd` headless: each bar tracks its control.
