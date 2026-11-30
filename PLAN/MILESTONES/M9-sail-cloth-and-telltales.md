@@ -53,7 +53,7 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
 
 ## Phase 9.2: Telltales and rigging
 
-- [ ] M9.P2.T1 — Telltales
+- [x] M9.P2.T1 — Telltales
   - files: core/visual/include/sailvis/telltale.hpp, core/visual/src/telltale.cpp, core/visual/tests/test_telltale.cpp, gdext/src/sail_cloth.cpp
   - approach: Jib luff windward/leeward pairs at 3 heights and main leech telltales at the batten ends, attached to cloth particles. A state function from local strip AoA (streaming, windward lifting, leeward stalling, leech stalled/curling) drives a short verlet ribbon animation.
   - verify: doctest: the state function maps AoA bands to the expected states for both sails; UAT that telltales read correctly as you trim.
