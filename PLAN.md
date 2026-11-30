@@ -71,7 +71,10 @@ boat are out.
 | M8 | FFT Ocean and Waves | doing | M7 | bosley | E2 | uat | [M8-fft-ocean-and-waves.md](PLAN/MILESTONES/M8-fft-ocean-and-waves.md) |
 | M9 | Sail Cloth and Telltales | todo | M7 | | E3 | | [M9-sail-cloth-and-telltales.md](PLAN/MILESTONES/M9-sail-cloth-and-telltales.md) |
 | M10 | Helm Feel and Instruments | todo | M7 | | E3 | | [M10-helm-feel-and-instruments.md](PLAN/MILESTONES/M10-helm-feel-and-instruments.md) |
-| M11 | Playtest Build | todo | M8, M9, M10 | | E3 | | [M11-playtest-build.md](PLAN/MILESTONES/M11-playtest-build.md) |
+| M13 | Hull Hydrodynamics Refinement | todo | M15 | | E1 | | [M13-hull-hydrodynamics-refinement.md](PLAN/MILESTONES/M13-hull-hydrodynamics-refinement.md) |
+| M14 | Appendage and Sail Fidelity | todo | M13 | | E1 | | [M14-appendage-and-sail-fidelity.md](PLAN/MILESTONES/M14-appendage-and-sail-fidelity.md) |
+| M15 | Wave Physics Polish | todo | M8 | | E2 | | [M15-wave-physics-polish.md](PLAN/MILESTONES/M15-wave-physics-polish.md) |
+| M11 | Playtest Build | todo | M8, M9, M10, M13, M14, M15 | | E3 | | [M11-playtest-build.md](PLAN/MILESTONES/M11-playtest-build.md) |
 | M12 | Playtest Tuning Pass | todo | M11 | | E3 | | [M12-playtest-tuning-pass.md](PLAN/MILESTONES/M12-playtest-tuning-pass.md) |
 
 # Epics
