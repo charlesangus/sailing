@@ -10,9 +10,11 @@ extends Node
 ##   jacobian_texture      R32F:    det of the horizontal displacement map, < 1 where compressed
 ## Without a RenderingDevice (headless, Compatibility renderer) it stays inert.
 ##
-## Until a sea-settings UI exists, the sea state is set from here: the exported hs_m, the command
-## line (`-- --hs=1.5`, optionally `--tp=6`), or F8 in game, which cycles DEV_HS_STEPS. Each gives
-## the boat a new OceanGpu, which restarts it in place.
+## The sea state is set from the Sea section of the settings panel, which fills the wind-sea and
+## swell fields below and calls apply_sea_settings(). The dev controls override the wind sea's
+## height directly: the exported hs_m, the command line (`-- --hs=1.5`, optionally `--tp=6`), or
+## F8 in game, which cycles DEV_HS_STEPS. Each gives the boat a new OceanGpu, which restarts it in
+## place.
 
 const RESOLUTION := 256
 const CASCADES := 3
@@ -25,6 +27,9 @@ const OUTPUT_SHADER := "res://shaders/ocean/output.glsl"
 
 ## Significant height steps the F8 key cycles through, in m.
 const DEV_HS_STEPS: Array[float] = [0.0, 0.3, 1.5, 3.0]
+## s, how long the wind must hold still before a changed wind rebuilds a wind-coupled sea; a
+## rebuild restarts the boat in place, so a slider drag must not trigger one per step.
+const WIND_DEBOUNCE_S := 0.5
 
 @export var boat_path: NodePath
 ## m, significant wave height given to the boat at start; 0 is flat water.
@@ -33,6 +38,16 @@ const DEV_HS_STEPS: Array[float] = [0.0, 0.3, 1.5, 3.0]
 @export var tp_s := 0.0
 @export var sea_seed := 1
 @export var choppiness := 1.0
+## On: a fetch-limited wind sea grown by the boat's true wind speed.
+@export var wind_sea_enabled := false
+## km, the distance the wind blows over water, which limits the wind sea.
+@export var fetch_km := 20.0
+## m, significant height of the optional swell; 0 is none.
+@export var swell_hs_m := 0.0
+## s, peak period of the swell.
+@export var swell_tp_s := 12.0
+## Compass bearing the swell comes from, degrees true.
+@export var swell_direction_deg := 270.0
 
 var displacement_texture := Texture2DArrayRD.new()
 var slope_texture := Texture2DArrayRD.new()
@@ -61,6 +76,8 @@ var _evolve_set := RID()
 var _fft_set := RID()
 var _output_set := RID()
 var _error := ""
+var _wind_key := Vector2.ZERO
+var _wind_hold_s := -1.0
 
 
 func _ready() -> void:
@@ -70,11 +87,14 @@ func _ready() -> void:
 		_boat = get_node_or_null(boat_path)
 	setup(RenderingServer.get_rendering_device())
 	_read_command_line()
-	if hs_m > 0.0:
-		apply_sea_state(hs_m, tp_s)
+	if _boat != null:
+		_wind_key = _wind_signature()
+		if hs_m > 0.0 or wind_sea_enabled or swell_hs_m > 0.0:
+			apply_sea_settings()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_follow_wind(delta)
 	if _boat == null or not is_supported():
 		return
 	var sea: Object = _boat.get("ocean")
@@ -155,15 +175,65 @@ func apply_sea_state(hs: float, tp: float = 0.0) -> bool:
 	if _boat == null:
 		return false
 	hs_m = maxf(hs, 0.0)
-	if hs_m <= 0.0:
+	tp_s = tp
+	return apply_sea_settings()
+
+
+## Gives the boat the sea the settings describe: the wind sea (when enabled, or forced by a
+## direct Hs from hs_m) plus the swell. No wave height at all is flat water.
+func apply_sea_settings() -> bool:
+	if _boat == null:
+		return false
+	_wind_key = _wind_signature()
+	_wind_hold_s = -1.0
+	var args := _sea_args()
+	if spectrum_height() <= 0.0:
 		_boat.ocean = null
 		return true
 	var sea := OceanGpu.new()
-	var period := tp if tp > 0.0 else default_peak_period(hs_m)
-	if not sea.configure(hs_m, period, _boat.wind_direction_deg, sea_seed, choppiness):
+	if not sea.configure_sea(args[0], args[1], args[2], args[3], args[4], args[5], args[6],
+			args[7], args[8], sea_seed, choppiness):
 		return false
 	_boat.ocean = sea
 	return true
+
+
+## m, significant height of the sea the current settings describe, from the core spectrum; 0 for
+## flat water. Needs no GPU.
+func spectrum_height() -> float:
+	if _boat == null:
+		return 0.0
+	var a := _sea_args()
+	return OceanGpu.sea_significant_height(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
+
+
+func _sea_args() -> Array:
+	var forced := hs_m > 0.0
+	var period := 0.0
+	if forced:
+		period = tp_s if tp_s > 0.0 else default_peak_period(hs_m)
+	return [_boat.wind_speed_kn, wind_sea_enabled or forced, fetch_km * 1000.0,
+		_boat.wind_direction_deg, swell_hs_m, swell_tp_s, swell_direction_deg,
+		hs_m if forced else 0.0, period]
+
+
+func _wind_signature() -> Vector2:
+	return Vector2(_boat.wind_speed_kn, _boat.wind_direction_deg)
+
+
+func _follow_wind(delta: float) -> void:
+	if _boat == null or not (wind_sea_enabled or hs_m > 0.0):
+		return
+	var key := _wind_signature()
+	if key != _wind_key:
+		_wind_key = key
+		_wind_hold_s = WIND_DEBOUNCE_S
+		return
+	if _wind_hold_s < 0.0:
+		return
+	_wind_hold_s -= delta
+	if _wind_hold_s <= 0.0:
+		apply_sea_settings()
 
 
 ## s, a fetch-limited wind sea's peak period for significant height hs in m.

@@ -30,6 +30,20 @@ public:
     // bearing from_deg, with the seeded phases of OceanAmplitudes. False on bad input or when
     // already configured.
     bool configure(double hs_m, double tp_s, double from_deg, int64_t seed, double choppiness = 1.0);
+    // A wind sea grown by tws_kn over fetch_m from the bearing wind_from_deg (none when
+    // wind_sea_on is false), plus a swell of hs m significant height, tp s and bearing
+    // swell_from_deg when swell_hs_m > 0. hs_override_m and tp_override_s above zero replace the
+    // wind sea's fetch-limited values. A sea of no height configures nothing and returns false.
+    bool configure_sea(double tws_kn, bool wind_sea_on, double fetch_m, double wind_from_deg,
+                       double swell_hs_m, double swell_tp_s, double swell_from_deg,
+                       double hs_override_m, double tp_override_s, int64_t seed,
+                       double choppiness = 1.0);
+    // m, the combined significant height the core spectrum has for the same arguments as
+    // configure_sea, 0 for a flat sea or bad input.
+    static double sea_significant_height(double tws_kn, bool wind_sea_on, double fetch_m,
+                                         double wind_from_deg, double swell_hs_m,
+                                         double swell_tp_s, double swell_from_deg,
+                                         double hs_override_m, double tp_override_s);
     bool is_configured() const { return amplitudes_ != nullptr; }
 
     int get_cascade_count() const { return sail::ocean::kCascadeCount; }
