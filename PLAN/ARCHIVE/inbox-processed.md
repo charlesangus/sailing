@@ -17,3 +17,7 @@
 ### 2026-11-28T19:00:00Z — change-request
 - refs: none
 - Follow-up from M6 - Flat-Water Sandbox UAT: heave added mass `heave_scale` 1.0 (data/boats/j80/mass.json) gives a 1.70 s heave period against ~1.25 s expected; lower to ~0.4–0.5 (3D end correction) before or with M8 - FFT Ocean and Waves.
+
+### 2026-11-28T20:00:00Z — change-request
+- refs: none
+- For M8 - FFT Ocean and Waves (user question, M7 time): keel and rudder are evaluated as one rigid 3D foil each (core/src/foil.cpp, core/src/appendages.cpp: body-frame inflow at the quarter-chord centre including rotation, spanwise flow removed, lift ⟂ inflow and span, raked rudder stock), but they are always treated as fully immersed — fixed planform area, no free surface. With waves, split each foil into spanwise strips, scale each strip by its immersion against the local wave surface (and use per-strip inflow incl. orbital velocity), and add near-surface effects: free-surface proximity lift loss and rudder ventilation at high AoA near the surface (broach onset). Same for the transom-hung rudder emerging at large heel/pitch.
