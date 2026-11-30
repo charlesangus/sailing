@@ -35,7 +35,7 @@ as taut or slack lines. Visual only — nothing here feeds back into the physics
   - approach: Generate a triangulated sail per `sails.json` (luff, foot, leech, roach, head), ~2–3k particles, UVs aligned to chord/span for draft stripes, and pin sets: main luff to mast, foot to boom, clew to sheet point; jib luff to forestay, tack, clew to the jib sheet. A reefed variant for the main.
   - verify: doctest: mesh area within 2% of the sail's published area; pins lie on the luff/foot edges.
   - size: M
-- [ ] M9.P1.T3 — Aero-driven cloth in Godot
+- [x] M9.P1.T3 — Aero-driven cloth in Godot
   - files: gdext/src/sail_cloth.hpp, gdext/src/sail_cloth.cpp, gdext/src/register_types.cpp, game/scenes/boat.tscn, game/scripts/boat_visual.gd
   - approach: `SailCloth` node per sail reads the sim's per-strip AoA, Cl and luff/flutter state each frame, maps them to a chordwise pressure distribution per triangle, steps `sailvis`, and writes an ArrayMesh. Pin positions follow mast, boom and sheet points from sim state. Replaces M6's placeholder sails. Budget < 2 ms total for both sails.
   - verify: `test_sail_cloth.gd` headless: cloth updates for 300 frames without errors and reports per-frame cost (budget asserted only in release builds; the budget itself is met by M9.P1.T5); UAT that sail shape follows trim.
